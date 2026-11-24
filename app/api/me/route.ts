@@ -24,6 +24,7 @@ export async function PATCH(request: Request) {
     me.name = n
   }
   if (body.theme === "light" || body.theme === "dark") me.theme = body.theme
+  else if (body.theme === "system") delete me.theme
   if (typeof body.username === "string") {
     const u = cleanUsername(body.username)
     if (!isValidUsername(u)) return fail(USERNAME_RULE)

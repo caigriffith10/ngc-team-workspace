@@ -29,8 +29,6 @@ NOTES
 
 OPTIONAL SETTINGS (put these in .env.local, then restart the site)
 - ATTENDANCE_SHEET_URL=   the Google Sheet link for Instructor Attendance (Share > Anyone with the link > Viewer)
-- RESEND_API_KEY=         your Resend key, so "Send Email" in Send Class Email can send
-- RESEND_FROM_EMAIL=      the sender address on a domain you verified in Resend
 
 PUTTING IT ON VERCEL
 Vercel can't save files, so the site uses a free Neon database there. The code switches automatically when DATABASE_URL is set.
@@ -42,7 +40,6 @@ Vercel can't save files, so the site uses a free Neon database there. The code s
      AUTH_SECRET             any long random string (40+ characters)
      ADMIN_USERNAME          admin (or your choice)
      ADMIN_INITIAL_PASSWORD  a NEW strong password, 10+ characters (used once, to create the admin; the site refuses the default)
-     RESEND_API_KEY / RESEND_FROM_EMAIL   optional, for Send Class Email
      ATTENDANCE_SHEET_URL    optional, the Google Sheet link
 4. Deploy. The first visit creates the admin account in the database. No demo accounts are created there.
 5. EASIEST WAY to bring your local accounts/courses: in Neon Console open SQL Editor, paste the contents of neon-import.sql, click Run.

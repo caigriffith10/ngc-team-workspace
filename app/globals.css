@@ -606,13 +606,6 @@ h1, h2, h3 { letter-spacing: -.01em; }
 .day-mo { grid-area: mo; font-size: .85rem; color: var(--muted); align-self: start; }
 .day-t { grid-area: t; margin-top: .6rem; font-size: .88rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-
-/* ---------- Send Class Email ---------- */
-.email-box { padding: 0; }
-.email-box section { padding: 1.4rem 1.5rem; display: flex; flex-direction: column; gap: .8rem; }
-.email-box section + section { border-top: 1px solid var(--border); }
-.email-box h2 { margin: 0; font-size: 1.1rem; }
-
 /* ---------- Schedule: add-day form ---------- */
 .add-day { gap: 1rem; margin-bottom: 1.25rem; }
 .add-day-grid { display: flex; flex-wrap: wrap; gap: .85rem; }

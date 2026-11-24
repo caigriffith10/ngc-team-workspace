@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import "./globals.css"
+import { themeScript } from "@/lib/theme"
 
 export const metadata: Metadata = {
   title: "NextGen Coders Team Workspace",
@@ -8,9 +9,6 @@ export const metadata: Metadata = {
   icons: { apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }] },
   appleWebApp: { capable: true, title: "NGC Workspace", statusBarStyle: "default" },
 }
-
-// Runs before the page paints so dark mode doesn't flash white first.
-const themeScript = `try{var t=localStorage.getItem("ngc.theme");if(t==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}`
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

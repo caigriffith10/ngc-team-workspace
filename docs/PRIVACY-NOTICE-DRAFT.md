@@ -13,7 +13,7 @@ The workspace is for NextGen Coders volunteers and instructors. Accounts are cre
 | Information | Why | Who can see it |
 |---|---|---|
 | Name, username, role | To sign you in and show you the right pages | Admins; your name may appear to admins and Senior Leads in lists |
-| Email address (optional) | So admins can send class emails | Admins |
+| Email address (optional) | To match you in the attendance sheet | Admins |
 | Password | To sign you in. Stored encrypted, and **admins can view it** (the organization chose this so admins can help people who are locked out) | Admins |
 | Course activity: quiz answers and scores, written answers, files you upload, time spent, whether an admin confirmed it | To track training | You (your own summary) and admins |
 | "Redo" requests from an admin | To ask you to repeat a course | You and admins |
@@ -27,7 +27,6 @@ One cookie, `ngc_session`, keeps you signed in for up to 8 hours. It is needed f
 ## Other services that handle information
 - **Vercel** — hosts the website. **[CONFIRM when deployed]**
 - **Neon** — stores the database (everything in the table above). **[CONFIRM when deployed]**
-- **Resend** — delivers class emails (recipient addresses and the message). Used only when an admin sends one.
 - **Google** — the "Mark Absent" form and the instructor attendance spreadsheet are Google services run by the organization; what you enter there is handled under Google's terms and the organization's own settings. **[CONFIRM: who can access that form's responses and that spreadsheet.]**
 - **YouTube (privacy-enhanced mode)** — some courses embed videos. Playing one loads content from YouTube.
 
@@ -42,6 +41,6 @@ Ask an admin (nextgencoderswr@gmail.com) to correct or delete your account. Dele
 
 ---
 ### Notes for the reviewer (delete before publishing)
-- Facts above come from the code: `lib/types.ts` (what an account stores), `lib/crypto.ts` (password handling), `app/api/send-email` (Resend), `app/api/attendance-sheet` (Google Sheet), `lib/auth.ts` (the one cookie), `lib/video.ts` (YouTube privacy mode).
+- Facts above come from the code: `lib/types.ts` (what an account stores), `lib/crypto.ts` (password handling), `app/api/attendance-sheet` (Google Sheet), `lib/auth.ts` (the one cookie), `lib/video.ts` (YouTube privacy mode).
 - Known weakness the board should decide on: passwords are reversible by design. Moving to hashed passwords plus a reset flow would remove the need to disclose "admins can view it" and is already on the roadmap in `CLAUDE.md`.
 - If the site will ever collect information from the students NextGen teaches (not just volunteers), a different and stricter set of children's-privacy rules may apply. The app does not do that today.

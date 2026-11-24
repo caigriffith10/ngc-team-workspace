@@ -1,14 +1,15 @@
 "use client"
 
 import { useEffect } from "react"
+import { applyTheme } from "@/lib/theme"
 
-/** Applies the signed-in person's saved light/dark choice (and remembers it on this device for the login page). */
+/**
+ * Applies the signed-in person's saved choice (and remembers it on this device for the login page).
+ * No saved choice = match the device, following it live when the phone switches light/dark.
+ */
 export default function ThemeSync({ theme }: { theme?: "light" | "dark" }) {
   useEffect(() => {
-    if (!theme) return
-    if (theme === "dark") document.documentElement.setAttribute("data-theme", "dark")
-    else document.documentElement.removeAttribute("data-theme")
-    try { localStorage.setItem("ngc.theme", theme) } catch {}
+    applyTheme(theme ?? "system")
   }, [theme])
   return null
 }

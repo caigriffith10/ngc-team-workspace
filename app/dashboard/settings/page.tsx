@@ -3,11 +3,10 @@
 import { useEffect, useState } from "react"
 import { api, send } from "@/lib/client"
 import { PublicAccount } from "@/lib/types"
-
-type Theme = "light" | "dark"
+import { applyTheme, storedTheme, ThemeChoice } from "@/lib/theme"
 
 export default function SettingsPage() {
-  const [theme, setTheme] = useState<Theme>("light")
+  const [theme, setTheme] = useState<ThemeChoice>("system")
   const [me, setMe] = useState<PublicAccount | null>(null)
   const [username, setUsername] = useState("")
   const [displayName, setDisplayName] = useState("")
@@ -16,15 +15,13 @@ export default function SettingsPage() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   useEffect(() => {
-    setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light")
-    api<PublicAccount>("/api/me").then((m) => { setMe(m); setUsername(m.username); setDisplayName(m.name); if (m.theme) setTheme(m.theme) }).catch(() => {})
+    setTheme(storedTheme())
+    api<PublicAccount>("/api/me").then((m) => { setMe(m); setUsername(m.username); setDisplayName(m.name); setTheme(m.theme ?? "system") }).catch(() => {})
   }, [])
 
-  function chooseTheme(t: Theme) {
+  function chooseTheme(t: ThemeChoice) {
     setTheme(t)
-    if (t === "dark") document.documentElement.setAttribute("data-theme", "dark")
-    else document.documentElement.removeAttribute("data-theme")
-    try { localStorage.setItem("ngc.theme", t) } catch {}
+    applyTheme(t)
     // Save it on this person's account so it follows them to any device.
     api("/api/me", send("PATCH", { theme: t })).catch(() => {})
   }
@@ -67,10 +64,11 @@ export default function SettingsPage() {
       <section className="panel setting">
         <h2>Appearance</h2>
         <div className="theme-options">
+          <button className={`theme-option${theme === "system" ? " on" : ""}`} onClick={() => chooseTheme("system")}> Match device</button>
           <button className={`theme-option${theme === "light" ? " on" : ""}`} onClick={() => chooseTheme("light")}> Light mode</button>
           <button className={`theme-option${theme === "dark" ? " on" : ""}`} onClick={() => chooseTheme("dark")}> Dark mode</button>
         </div>
-        <p className="muted" style={{ margin: 0, fontSize: ".85rem" }}>Saved to your account, so it follows you on any device.</p>
+        <p className="muted" style={{ margin: 0, fontSize: ".85rem" }}>Match device follows your phone or computer, switching automatically when it changes. Light or Dark stays put no matter what the device does. Saved to your account.</p>
       </section>
 
       <section className="panel setting">
