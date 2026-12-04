@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { SpeedInsights } from '@vercel/speed-insights/next'
 import "./globals.css"
 import { themeScript } from "@/lib/theme"
 
@@ -16,7 +17,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body suppressHydrationWarning>{children}</body>
+      <body suppressHydrationWarning>
+        {children}
+        <SpeedInsights />
+      </body>
     </html>
   )
 }
