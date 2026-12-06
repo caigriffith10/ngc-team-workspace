@@ -391,7 +391,7 @@ export default function CourseBuilder() {
                   {minChoices.map((m) => <option key={m} value={m}>{m} minutes</option>)}
                 </select>
               </div>
-              <p className="hint">{minOn ? `Learners can't submit until they've spent ${course.minMinutes} minutes on the course.` : "Off: learners can submit as soon as they finish."} Quizzes need {PASS_PERCENT}% to pass.</p>
+              <p className="hint">{minOn ? `Learners can't submit until they've spent ${course.minMinutes} minutes on the course.` : "Off: learners can submit as soon as they finish."} Each quiz has its own pass mark (default {PASS_PERCENT}%), set on the quiz block.</p>
             </div>
 
             <AudiencePanel course={course} people={people} edit={edit} />
@@ -572,6 +572,12 @@ function QuizEditor({ block, onChange, onImport }: { block: Extract<Block, { typ
   return (
     <>
       <input className="input" placeholder="Quiz title (optional)" value={block.title} onChange={(e) => onChange({ title: e.target.value })} />
+      <div className="btn-row" style={{ alignItems: "center" }}>
+        <label htmlFor={`pp-${block.id}`} style={{ fontWeight: 600 }}>Pass mark</label>
+        <input id={`pp-${block.id}`} className="input" type="number" min={1} max={100} style={{ width: "6rem" }} value={block.passPercent ?? PASS_PERCENT}
+          onChange={(e) => { const n = Math.round(Number(e.target.value)); onChange({ passPercent: e.target.value && n > 0 ? Math.min(n, 100) : undefined }) }} />
+        <span className="hint">% of this quiz&apos;s questions a learner must get right (default {PASS_PERCENT}).</span>
+      </div>
       {block.questions.map((q, qi) => (
         <div key={q.id} className="q-card">
           <div className="blk-head" style={{ marginBottom: 0 }}>

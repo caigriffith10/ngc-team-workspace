@@ -9,7 +9,7 @@ import { fmtEst, fmtMinutes } from "@/lib/status"
 import { Course, PublicAccount } from "@/lib/types"
 
 type LearnCourse = Course & { startToken: string; required: boolean }
-type Result = { score: number; total: number; passed: boolean; results: Record<string, boolean>; passPercent: number; awaiting: boolean }
+type Result = { score: number; total: number; passed: boolean; results: Record<string, boolean>; key: Record<string, number[]>; given: Record<string, number[]>; quizzes: { title: string; need: number; got: number; passed: boolean }[]; passPercent: number; awaiting: boolean }
 
 export default function CoursePlayer() {
   const { id } = useParams<{ id: string }>()
@@ -88,14 +88,24 @@ export default function CoursePlayer() {
               ) : (
                 <>
                   <h2 style={{ margin: 0 }}>Not passed yet</h2>
-                  <p className="muted" style={{ margin: 0 }}>You need {result.passPercent}% to pass. Review and try again.</p>
+                  <p className="muted" style={{ margin: 0 }}>{result.quizzes.filter((z) => !z.passed).map((z, i, a) => `${z.title || "A quiz"}: you got ${z.got}%, you need ${z.need}%`).join(". ")}. Review and try again.</p>
                 </>
               )}
             </div>
             {questions.length > 0 && (
               <div className="panel page-card" style={{ marginTop: "1rem" }}>
                 <h3 style={{ margin: 0 }}>Review</h3>
-                {questions.map((q) => <p key={q.id} style={{ margin: 0 }}>{result.results[q.id] ? "✓ Correct:" : "✗ Missed:"} {q.question}</p>)}
+                {questions.map((q) => {
+                  const ok = result.results[q.id]
+                  const mine = (result.given[q.id] ?? []).map((n) => q.options[n]).join("; ") || "No answer"
+                  return (
+                    <div key={q.id} style={{ display: "grid", gap: ".15rem" }}>
+                      <p style={{ margin: 0 }}>{ok ? "✓ Correct:" : "✗ Missed:"} {q.question}</p>
+                      {!ok && <span className="muted" style={{ fontSize: ".9rem" }}>Your answer: {mine}</span>}
+                      <span className="muted" style={{ fontSize: ".9rem" }}>Correct answer: {(result.key[q.id] ?? []).map((n) => q.options[n]).join("; ")}</span>
+                    </div>
+                  )
+                })}
               </div>
             )}
             <div className="player-nav">

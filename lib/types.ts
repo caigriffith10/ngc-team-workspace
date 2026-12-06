@@ -72,7 +72,7 @@ export type Block =
   | { id: string; type: "image"; src: string; alt: string; caption: string }
   | { id: string; type: "video"; url: string }
   | { id: string; type: "file"; name: string; mime: string; size: number; data: string } // a document for learners to download
-  | { id: string; type: "quiz"; title: string; questions: Question[] }
+  | { id: string; type: "quiz"; title: string; questions: Question[]; passPercent?: number } // passPercent: this quiz's pass mark (default PASS_PERCENT)
   | { id: string; type: "upload"; prompt: string } // learner must upload a file
   | { id: string; type: "response"; prompt: string } // learner must write an answer
 

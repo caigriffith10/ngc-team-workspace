@@ -25,7 +25,7 @@ NOTES
   On Vercel it is saved in the Neon database instead (see PUTTING IT ON VERCEL below).
 - .env.local holds the login secret. It is created automatically the first time you run the site.
   Do not post or upload it anywhere public.
-- Change the admin password in Settings after you sign in.
+- Change the admin password on the Accounts page after you sign in (Settings no longer lets anyone change usernames or passwords).
 
 OPTIONAL SETTINGS (put these in .env.local, then restart the site)
 - ATTENDANCE_SHEET_URL=   the Google Sheet link for Instructor Attendance (Share > Anyone with the link > Viewer)

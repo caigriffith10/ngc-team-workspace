@@ -1,0 +1,6 @@
+{
+  "appId": "org.nextgencoders.workspace",
+  "appName": "NGC Workspace",
+  "webDir": "www",
+  "ios": { "contentInset": "always", "limitsNavigationsToAppBoundDomains": false }
+}

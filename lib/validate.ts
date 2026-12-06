@@ -69,7 +69,9 @@ export function cleanBlock(b: any): Block | null {
     }
     case "quiz": {
       const questions = (Array.isArray(b.questions) ? b.questions : []).slice(0, 50).map(cleanQuestion).filter(Boolean) as Question[]
-      return { id, type: "quiz", title: str(b.title, 200), questions }
+      const p = Math.round(Number(b.passPercent))
+      const passPercent = b.passPercent != null && b.passPercent !== "" && Number.isFinite(p) ? Math.min(100, Math.max(1, p)) : undefined
+      return { id, type: "quiz", title: str(b.title, 200), questions, ...(passPercent !== undefined && { passPercent }) }
     }
     case "upload":
       return { id, type: "upload", prompt: str(b.prompt, 500) }

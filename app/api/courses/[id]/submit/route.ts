@@ -44,19 +44,30 @@ export async function POST(request: Request, { params }: Ctx) {
   const savedAnswers: Record<string, number[]> = {}
   const savedResponses: Record<string, string> = {}
   const files: SubmittedFile[] = []
+  const key: Record<string, number[]> = {}
   let score = 0
   let total = 0
+  let allQuizzesPassed = true
+  const quizzes: { title: string; need: number; got: number; passed: boolean }[] = []
   for (const block of course.pages.flatMap((p) => p.blocks)) {
     if (block.type === "quiz") {
+      let quizScore = 0
       for (const q of block.questions) {
         total++
         const given = normalize(answers[q.id], q.options.length)
         savedAnswers[q.id] = given
-        const key = [...q.correct].sort((a, b) => a - b)
-        const right = given.length === key.length && given.every((n, i) => n === key[i])
+        const key_ = [...q.correct].sort((a, b) => a - b)
+        const right = given.length === key_.length && given.every((n, i) => n === key_[i])
         results[q.id] = right
-        if (right) score++
+        key[q.id] = key_
+        if (right) { score++; quizScore++ }
       }
+      // Each quiz has its own pass mark (admin-set, default PASS_PERCENT).
+      const need = block.passPercent ?? PASS_PERCENT
+      const pct = block.questions.length ? Math.round((quizScore / block.questions.length) * 100) : 100
+      const ok = block.questions.length === 0 || (quizScore / block.questions.length) * 100 >= need
+      if (!ok) allQuizzesPassed = false
+      quizzes.push({ title: block.title, need, got: pct, passed: ok })
     } else if (block.type === "response") {
       const text = typeof responses[block.id] === "string" ? (responses[block.id] as string).slice(0, 8000).trim() : ""
       if (!text) return fail(`Please write your answer for: "${block.prompt || "written answer"}".`)
@@ -67,7 +78,7 @@ export async function POST(request: Request, { params }: Ctx) {
       files.push(f)
     }
   }
-  const passed = total === 0 ? true : (score / total) * 100 >= PASS_PERCENT
+  const passed = allQuizzesPassed
 
   // Admins previewing a course don't create records.
   if (!isAdmin) {
@@ -79,5 +90,6 @@ export async function POST(request: Request, { params }: Ctx) {
     db.completions.push(rec)
     await writeDB(db)
   }
-  return NextResponse.json({ score, total, passed, results, passPercent: PASS_PERCENT, awaiting: passed && !isAdmin })
+  // The answer key and the learner's own picks go back so they can see what they got wrong.
+  return NextResponse.json({ score, total, passed, results, key, given: savedAnswers, quizzes, passPercent: PASS_PERCENT, awaiting: passed && !isAdmin })
 }

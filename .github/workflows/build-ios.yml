@@ -1,0 +1,28 @@
+name: Build iOS IPA
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "Deployed site URL (https://...)"
+        required: true
+jobs:
+  ipa:
+    runs-on: macos-latest
+    defaults: { run: { working-directory: ios-app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install
+      - run: node set-url.mjs "${{ inputs.app_url }}"
+      - run: npx cap add ios && npx cap sync ios
+      - name: Build (unsigned)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -archivePath build/App.xcarchive archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          mkdir -p build/Payload
+          cp -R build/App.xcarchive/Products/Applications/App.app build/Payload/
+          (cd build && zip -qr NGC-Workspace.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with: { name: NGC-Workspace-ipa, path: ios-app/build/NGC-Workspace.ipa }
