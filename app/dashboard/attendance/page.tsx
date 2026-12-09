@@ -93,7 +93,7 @@ export default function InstructorAttendance() {
         </div>
       </div>
 
-      {sheet && !sheet.connected && <div className="notice warn">{sheet.message}</div>}
+      {sheet && !sheet.connected && sheet.message && <div className="notice warn">{sheet.message}</div>}
 
       <div className="toolbar">
         <input className="input" style={{ maxWidth: "20rem" }} aria-label="Search instructors" placeholder="Search by name…" value={query} onChange={(e) => setQuery(e.target.value)} />

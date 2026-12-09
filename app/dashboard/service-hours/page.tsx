@@ -3,10 +3,14 @@
 import { useSearchParams } from "next/navigation"
 import { Suspense, useEffect, useMemo, useState } from "react"
 import Modal from "@/components/Modal"
+import ClearReviewed from "@/components/ClearReviewed"
 import ProposalsList from "@/components/ProposalsList"
 import RetentionNote from "@/components/RetentionNote"
+import SemesterPanels from "@/components/SemesterPanels"
+import WhoPicker, { Who, emptyWho, whoCount } from "@/components/WhoPicker"
 import { Pill } from "@/components/StatusPill"
-import { HoursLine, Now, fmtDate, fmtHM, fmtHours, fmtTime, hoursFor, lineMinutes, minToTime, toMin } from "@/lib/service"
+import { saveAllHoursPdf, saveHoursPdf } from "@/lib/hoursRender"
+import { HoursLine, Now, fmtDate, fmtHM, fmtHours, fmtTime, groupBySemester, hoursFor, lineMinutes, minToTime, semesterLabelOf, semesterMinutes, semesterOf, toMin } from "@/lib/service"
 import { RequestStatus } from "@/lib/types"
 import { ServicePayload, useRunner, useService } from "@/lib/useService"
 
@@ -43,7 +47,7 @@ function LeadHours(props: { data: ServicePayload; now: Now; act: Act; load: () =
 }
 
 function SheetNotice({ data }: { data: ServicePayload }) {
-  if (data.sheet.connected) return null
+  if (!data.isAdmin || data.sheet.connected) return null // spreadsheet problems are for the admin only (they also appear under Other in their notifications)
   return <div className="notice warn">{data.sheet.message} Hours that come from the sheet will show up once it is connected.</div>
 }
 
@@ -76,6 +80,12 @@ function SessionTags({ line }: { line: Extract<HoursLine, { kind: "session" }> }
 const sessionTime = (l: Extract<HoursLine, { kind: "session" }>) =>
   `${fmtTime(l.session.signIn)} – ${l.session.signOut ? fmtTime(l.session.signOut) : l.calc.live ? "now" : l.calc.endTime ? fmtTime(l.calc.endTime) : "?"}`
 
+/** Hours split up by semester: one panel per semester, opened to see every day in it. */
+function SemesterGroups({ lines, nowDate, empty, table }: { lines: HoursLine[]; nowDate: string; empty: string; table: (lines: HoursLine[]) => React.ReactNode }) {
+  const groups = useMemo(() => groupBySemester(lines), [lines])
+  return <SemesterPanels nowDate={nowDate} empty={empty} sections={groups.map((g) => ({ key: g.semester.key, label: g.semester.label, entries: g.lines.length, summary: fmtHM(g.minutes), body: table(g.lines) }))} />
+}
+
 // ============================ volunteer view ============================
 
 function MyHours({ data, now, act, load, refreshing, modeBar }: { data: ServicePayload; now: Now; act: Act; load: () => void; refreshing: boolean; modeBar?: React.ReactNode }) {
@@ -83,35 +93,21 @@ function MyHours({ data, now, act, load, refreshing, modeBar }: { data: ServiceP
   const [asking, setAsking] = useState(false)
   const [noteFor, setNoteFor] = useState<Extract<HoursLine, { kind: "session" }> | null>(null)
   const { run, busy } = useRunner(act)
-  const monthMin = lines.filter((l) => l.date.slice(0, 7) === now.date.slice(0, 7)).reduce((t, l) => t + lineMinutes(l), 0)
+  const semMin = semesterMinutes(lines, now.date)
+  const [exporting, setExporting] = useState(false)
+  const [exportErr, setExportErr] = useState("")
+  const me = data.people.find((p) => p.id === data.meId)
+  async function exportPdf() {
+    setExporting(true); setExportErr("")
+    try { await saveHoursPdf({ name: me?.name ?? "My hours", role: me?.role ?? "" }, lines) } catch (e) { setExportErr((e as Error).message || "Couldn't make the PDF.") } finally { setExporting(false) }
+  }
   const pending = data.service.requests.filter((r) => r.status === "pending").length
 
-  return (
-    <main className="dash-main">
-      <Head title="Service Hours" sub="Your volunteer hours. Signing in and out on the spreadsheet counts them for you." refreshing={refreshing} load={load}>
-        <button className="btn btn-green" onClick={() => setAsking(true)}>Request missing hours</button>
-      </Head>
-      {modeBar}
-      <SheetNotice data={data} />
-
-      {liveSession && liveSession.kind === "session" && (
-        <div className="notice live-card">
-          <strong>You&apos;re signed in.</strong> Since {fmtTime(liveSession.session.signIn)} · {fmtHM(liveSession.calc.minutes)} so far. Sign out on the spreadsheet to save this session.
-        </div>
-      )}
-
-      <div className="stat-grid" style={{ marginBottom: "1.5rem" }}>
-        <div className="stat green"><div className="stat-value">{fmtHours(totalMin).replace(" hrs", "")}</div><div className="stat-label">Total hours</div></div>
-        <div className="stat"><div className="stat-value">{fmtHours(monthMin).replace(" hrs", "")}</div><div className="stat-label">This month</div></div>
-        <div className="stat purple"><div className="stat-value">{pending}</div><div className="stat-label">Requests waiting</div></div>
-      </div>
-
-      <div className="panel table-wrap">
+  const renderTable = (ls: HoursLine[]) => (
         <table className="table">
           <thead><tr><th>Date</th><th>Time</th><th>Hours</th><th>What I did</th><th>Details</th></tr></thead>
           <tbody>
-            {lines.length === 0 && <tr><td colSpan={5} className="muted center">No hours yet. They appear here after you sign in and out on the spreadsheet.</td></tr>}
-            {lines.map((l) => {
+            {ls.map((l) => {
               if (l.kind === "session") return (
                 <tr key={l.id}>
                   <td>{fmtDate(l.date)}</td>
@@ -151,7 +147,31 @@ function MyHours({ data, now, act, load, refreshing, modeBar }: { data: ServiceP
             })}
           </tbody>
         </table>
+  )
+
+  return (
+    <main className="dash-main">
+      <Head title="Service Hours" sub="Your volunteer hours. Signing in and out on the spreadsheet counts them for you." refreshing={refreshing} load={load}>
+        <button className="btn btn-outline" onClick={exportPdf} disabled={exporting || lines.length === 0}>{exporting ? "Preparing..." : "Export PDF"}</button>
+        <button className="btn btn-green" onClick={() => setAsking(true)}>Request missing hours</button>
+      </Head>
+      {modeBar}
+      {exportErr && <div className="notice warn">{exportErr}</div>}
+      <SheetNotice data={data} />
+
+      {liveSession && liveSession.kind === "session" && (
+        <div className="notice live-card">
+          <strong>You&apos;re signed in.</strong> Since {fmtTime(liveSession.session.signIn)} · {fmtHM(liveSession.calc.minutes)} so far. Sign out on the spreadsheet to save this session.
+        </div>
+      )}
+
+      <div className="stat-grid" style={{ marginBottom: "1.5rem" }}>
+        <div className="stat green"><div className="stat-value">{fmtHours(totalMin).replace(" hrs", "")}</div><div className="stat-label">Total hours</div></div>
+        <div className="stat"><div className="stat-value">{fmtHours(semMin).replace(" hrs", "")}</div><div className="stat-label">This semester ({semesterOf(now.date).label})</div></div>
+        <div className="stat purple"><div className="stat-value">{pending}</div><div className="stat-label">Requests waiting</div></div>
       </div>
+
+      <SemesterGroups lines={lines} nowDate={now.date} empty="No hours yet. They appear here after you sign in and out on the spreadsheet." table={renderTable} />
 
       {lines.some((l) => l.kind === "request") && <RetentionNote hours />}
 
@@ -216,20 +236,28 @@ function AdminHours({ data, now, act, load, refreshing, lead, modeBar }: { data:
   const pending = data.service.requests.filter((r) => r.status === "pending").length
   const waiting = data.service.proposals.filter((p) => p.status === "pending").length
 
-  const rows = useMemo(() => data.people.map((p) => ({ ...p, ...hoursFor(p.id, data.sessions, data.service, now) })), [data, now])
+  const rows = useMemo(() => data.people.map((p) => { const h = hoursFor(p.id, data.sessions, data.service, now); return { ...p, ...h, semMin: semesterMinutes(h.lines, now.date) } }), [data, now])
+  const [exportingAll, setExportingAll] = useState(false)
+  const [exportErr, setExportErr] = useState("")
+  async function exportAll() {
+    setExportingAll(true); setExportErr("")
+    try { await saveAllHoursPdf(rows.map((r) => ({ name: r.name, role: r.role, lines: r.lines }))) } catch (e) { setExportErr((e as Error).message || "Couldn't make the PDF.") } finally { setExportingAll(false) }
+  }
   const stray = useMemo(() => [...new Set(data.sessions.filter((s) => !s.userId).map((s) => s.name))], [data.sessions])
 
   return (
     <main className="dash-main">
       <Head title="Service Hours" sub={lead ? "Everyone's hours. Your changes go to an admin for approval first." : "Everyone's hours. Your changes always win over the spreadsheet."} refreshing={refreshing} load={load}>
+        <button className="btn btn-outline" onClick={exportAll} disabled={exportingAll || rows.length === 0}>{exportingAll ? "Preparing..." : "Export all (PDF)"}</button>
         <button className="btn btn-green" onClick={() => setGrant(true)}>Add custom day</button>
       </Head>
+      {exportErr && <div className="notice warn">{exportErr}</div>}
       {modeBar}
       {lead && <div className="notice">Edits to hours (adding or subtracting, custom days, changing a session, cutoff times) are sent to an admin as hours edit requests, with your reason, and only change after an admin approves. Track them under <strong>My hours edit requests</strong>. Approving or denying a volunteer&apos;s own missing-hours request (<strong>Volunteer requests</strong>) happens right away.</div>}
       <SheetNotice data={data} />
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === "people"} className={`tab${tab === "people" ? " active" : ""}`} onClick={() => setTab("people")}>Volunteers</button>
-        <button role="tab" aria-selected={tab === "cutoffs"} className={`tab${tab === "cutoffs" ? " active" : ""}`} onClick={() => setTab("cutoffs")}>Cutoff times</button>
+        <button role="tab" aria-selected={tab === "cutoffs"} className={`tab${tab === "cutoffs" ? " active" : ""}`} onClick={() => setTab("cutoffs")}>Cutoff time</button>
         <button role="tab" aria-selected={tab === "proposals"} className={`tab${tab === "proposals" ? " active" : ""}`} onClick={() => setTab("proposals")}>{lead ? "My hours edit requests" : "Senior Lead hours edit requests"}{waiting > 0 && <span className="pill amber">{waiting}</span>}</button>
         <button role="tab" aria-selected={tab === "requests"} className={`tab${tab === "requests" ? " active" : ""}`} onClick={() => setTab("requests")}>Volunteer requests{pending > 0 && <span className="pill amber">{pending}</span>}</button>
       </div>
@@ -239,13 +267,14 @@ function AdminHours({ data, now, act, load, refreshing, lead, modeBar }: { data:
           {stray.length > 0 && <div className="notice warn">These names are on the spreadsheet but don&apos;t match an account, so their hours aren&apos;t counted: {stray.slice(0, 8).join(", ")}{stray.length > 8 ? ` and ${stray.length - 8} more` : ""}. Make the account name or email match the sheet.</div>}
           <div className="panel table-wrap">
             <table className="table">
-              <thead><tr><th>Volunteer</th><th>Role</th><th>Total hours</th><th>Right now</th><th /></tr></thead>
+              <thead><tr><th>Volunteer</th><th>Role</th><th>This semester</th><th>Total hours</th><th>Right now</th><th /></tr></thead>
               <tbody>
-                {rows.length === 0 && <tr><td colSpan={5} className="muted center">No volunteer accounts yet.</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={6} className="muted center">No volunteer accounts yet.</td></tr>}
                 {rows.map((p) => (
                   <tr key={p.id}>
                     <td>{p.name}</td>
                     <td><span className="chip">{p.role}</span></td>
+                    <td>{fmtHM(p.semMin)}</td>
                     <td><strong>{fmtHM(p.totalMin)}</strong> <span className="muted">({fmtHours(p.totalMin)})</span></td>
                     <td>{p.liveSession ? <Pill tone="green">Signed in</Pill> : <span className="muted">—</span>}</td>
                     <td className="right"><button className="btn btn-outline btn-sm" onClick={() => setManage(p.id)}>Manage hours</button></td>
@@ -268,6 +297,7 @@ function AdminHours({ data, now, act, load, refreshing, lead, modeBar }: { data:
 function ManageModal({ data, now, act, userId, lead, onClose }: { data: ServicePayload; now: Now; act: Act; userId: string; lead?: boolean; onClose: () => void }) {
   const person = data.people.find((p) => p.id === userId)
   const { lines, totalMin } = useMemo(() => hoursFor(userId, data.sessions, data.service, now), [data, now, userId])
+  const [exporting, setExporting] = useState(false)
   const { run, busy, err, info, setErr } = useRunner(act)
   const [reason, setReason] = useState("")
   // A Senior Lead must say why; the reason travels with the request to the admin.
@@ -289,31 +319,29 @@ function ManageModal({ data, now, act, userId, lead, onClose }: { data: ServiceP
     if (await go({ action: "adjust-hours", userId, date, minutes: dir === "add" ? m : -m, note })) { setHrs(""); setNote("") }
   }
 
-  return (
-    <Modal title={`${person?.name ?? "Volunteer"} · ${fmtHM(totalMin)}`} onClose={onClose} wide>
-      {err && <div className="notice warn" style={{ margin: 0 }}>{err}</div>}
-      {info && <div className="notice" style={{ margin: 0 }}>{info}</div>}
-      {lead && (
-        <div className="field"><label htmlFor="ad-reason">Reason for the admin (required)</label>
-          <input id="ad-reason" className="input" maxLength={1000} placeholder="Why this change is needed" value={reason} onChange={(e) => setReason(e.target.value)} />
-        </div>
-      )}
-      <form onSubmit={adjust} className="adjust-form">
-        <div className="field"><label htmlFor="ad-date">Date</label><input id="ad-date" type="date" className="input" required value={date} onChange={(e) => setDate(e.target.value)} /></div>
-        <div className="field"><label htmlFor="ad-dir">Change</label>
-          <select id="ad-dir" className="input" value={dir} onChange={(e) => setDir(e.target.value as "add" | "sub")}><option value="add">Add hours</option><option value="sub">Subtract hours</option></select>
-        </div>
-        <div className="field"><label htmlFor="ad-hrs">Hours</label><input id="ad-hrs" type="number" className="input" min="0.25" max="1000" step="0.25" required placeholder="e.g. 1.5" value={hrs} onChange={(e) => setHrs(e.target.value)} /></div>
-        <div className="field grow"><label htmlFor="ad-note">Note (optional)</label><input id="ad-note" className="input" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></div>
-        <button className="btn btn-green" type="submit" disabled={busy}>{lead ? "Send for approval" : "Apply"}</button>
-      </form>
-
-      <div className="table-wrap" style={{ border: "1px solid var(--border)", borderRadius: ".4rem" }}>
+  const [confirmSem, setConfirmSem] = useState<string | null>(null)
+  const renderTable = (ls: HoursLine[]) => {
+    const semKey = semesterOf(ls[0].date).key
+    const total = ls.reduce((t, l) => t + lineMinutes(l), 0)
+    return (
+      <>
+        {!lead && (
+          <div className="sem-actions">
+            {confirmSem !== semKey
+              ? <button className="btn btn-danger btn-sm" onClick={() => setConfirmSem(semKey)}>Remove all hours in this semester</button>
+              : (
+                <>
+                  <span>Remove all {ls.length} {ls.length === 1 ? "entry" : "entries"} ({fmtHM(total)}) in {semesterLabelOf(semKey)}? This can&apos;t be undone.</span>
+                  <button className="btn btn-danger btn-sm" disabled={busy} onClick={async () => { if (await go({ action: "remove-semester-hours", userId, semester: semKey })) setConfirmSem(null) }}>Yes, remove them all</button>
+                  <button className="btn btn-outline btn-sm" onClick={() => setConfirmSem(null)}>Cancel</button>
+                </>
+              )}
+          </div>
+        )}
         <table className="table">
           <thead><tr><th>Date</th><th>What</th><th>Hours</th><th /></tr></thead>
           <tbody>
-            {lines.length === 0 && <tr><td colSpan={4} className="muted center">Nothing yet.</td></tr>}
-            {lines.map((l) => (
+            {ls.map((l) => (
               <tr key={l.kind + l.id}>
                 <td>{fmtDate(l.date)}</td>
                 <td>
@@ -340,14 +368,45 @@ function ManageModal({ data, now, act, userId, lead, onClose }: { data: ServiceP
                     </span>
                   ))}
                   {l.kind === "adjust" && <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => go({ action: "delete-entry", id: l.id })}>Delete</button>}
-                  {l.kind === "request" && l.request.status !== "pending" && <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => go({ action: "reopen-hours", id: l.id })}>Reopen</button>}
+                  {l.kind === "request" && l.request.status !== "pending" && (
+                    <span className="btn-row" style={{ justifyContent: "flex-end" }}>
+                      <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => go({ action: "reopen-hours", id: l.id })}>Reopen</button>
+                      <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => go({ action: "remove-request", id: l.id })}>Remove</button>
+                    </span>
+                  )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+      </>
+    )
+  }
+
+  return (
+    <Modal title={`${person?.name ?? "Volunteer"} · ${fmtHM(totalMin)}`} onClose={onClose} wide>
+      {err && <div className="notice warn" style={{ margin: 0 }}>{err}</div>}
+      {info && <div className="notice" style={{ margin: 0 }}>{info}</div>}
+      {lead && (
+        <div className="field"><label htmlFor="ad-reason">Reason for the admin (required)</label>
+          <input id="ad-reason" className="input" maxLength={1000} placeholder="Why this change is needed" value={reason} onChange={(e) => setReason(e.target.value)} />
+        </div>
+      )}
+      <form onSubmit={adjust} className="adjust-form">
+        <div className="field"><label htmlFor="ad-date">Date</label><input id="ad-date" type="date" className="input" required value={date} onChange={(e) => setDate(e.target.value)} /></div>
+        <div className="field"><label htmlFor="ad-dir">Change</label>
+          <select id="ad-dir" className="input" value={dir} onChange={(e) => setDir(e.target.value as "add" | "sub")}><option value="add">Add hours</option><option value="sub">Subtract hours</option></select>
+        </div>
+        <div className="field"><label htmlFor="ad-hrs">Hours</label><input id="ad-hrs" type="number" className="input" min="0.25" max="1000" step="0.25" required placeholder="e.g. 1.5" value={hrs} onChange={(e) => setHrs(e.target.value)} /></div>
+        <div className="field grow"><label htmlFor="ad-note">Note (optional)</label><input id="ad-note" className="input" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+        <button className="btn btn-green" type="submit" disabled={busy}>{lead ? "Send for approval" : "Apply"}</button>
+      </form>
+
+      <SemesterGroups lines={lines} nowDate={now.date} empty="Nothing yet." table={renderTable} />
+      <div className="modal-actions">
+        <button className="btn btn-outline" disabled={exporting || lines.length === 0} onClick={async () => { setExporting(true); try { await saveHoursPdf({ name: person?.name ?? "Volunteer", role: person?.role ?? "" }, lines) } catch (e) { setErr((e as Error).message || "Couldn't make the PDF.") } finally { setExporting(false) } }}>{exporting ? "Preparing..." : "Export PDF"}</button>
+        <button className="btn btn-outline" onClick={onClose}>Close</button>
       </div>
-      <div className="modal-actions"><button className="btn btn-outline" onClick={onClose}>Close</button></div>
     </Modal>
   )
 }
@@ -358,6 +417,7 @@ function RequestsTab({ data, act, lead }: { data: ServicePayload; act: Act; lead
   const all = [...data.service.requests].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
   const pending = all.filter((r) => r.status === "pending")
   const decided = all.filter((r) => r.status !== "pending")
+  const { run, busy } = useRunner(act)
   return (
     <>
       <RetentionNote hours />
@@ -367,6 +427,7 @@ function RequestsTab({ data, act, lead }: { data: ServicePayload; act: Act; lead
         <>
           <div className="btn-row" style={{ margin: "1.25rem 0 .5rem" }}>
             <button className="btn btn-outline btn-sm" onClick={() => setShowDecided((v) => !v)}>{showDecided ? "Hide" : "Show"} reviewed requests ({decided.length})</button>
+            {!lead && <ClearReviewed count={decided.length} what={decided.length === 1 ? "volunteer request" : "volunteer requests"} extra="Hours from approved requests stay in the total." busy={busy} onClear={() => run({ action: "clear-reviewed", kind: "hours" })} />}
           </div>
           {showDecided && <div className="req-list">{decided.map((r) => <RequestCard key={r.id} r={r} who={name(r.userId)} act={act} lead={lead} />)}</div>}
         </>
@@ -407,45 +468,34 @@ function RequestCard({ r, who, act, lead }: { r: ServicePayload["service"]["requ
 }
 
 function CutoffsTab({ data, now, act, lead }: { data: ServicePayload; now: Now; act: Act; lead?: boolean }) {
-  const [date, setDate] = useState(now.date)
-  const [time, setTime] = useState("")
+  const current = data.service.cutoffTime
+  const [time, setTime] = useState(current)
   const { run, busy, err, info, setErr } = useRunner(act)
   const [reason, setReason] = useState("")
   const go = (body: Record<string, unknown>) => {
     if (lead && reason.trim().length < 5) { setErr("Write your reason for the admin first (at least a few words)."); return Promise.resolve(false) }
     return run(lead ? { ...body, reason } : body)
   }
-  const cutoffs = Object.entries(data.service.cutoffs).sort((a, b) => (a[0] < b[0] ? 1 : -1))
   const live = useMemo(() => data.sessions.filter((s) => !s.signOut && s.date === now.date), [data.sessions, now.date])
   return (
-    <>
-      <section className="panel setting">
-        <h2>Set a cutoff time</h2>
-        <p className="muted" style={{ margin: 0 }}>For one day, nobody earns hours after this time. Sign-outs later than the cutoff are cut back to it, and anyone who forgot to sign out stops counting at it.</p>
-        {err && <div className="notice warn" style={{ margin: 0 }}>{err}</div>}
-        {info && <div className="notice" style={{ margin: 0 }}>{info}</div>}
-        {lead && <div className="field" style={{ maxWidth: "none" }}><label htmlFor="co-reason">Reason for the admin (required)</label><input id="co-reason" className="input" maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></div>}
-        <form className="adjust-form" onSubmit={async (e) => { e.preventDefault(); if (await go({ action: "set-cutoff", date, time })) setTime("") }}>
-          <div className="field"><label htmlFor="co-date">Day</label><input id="co-date" type="date" className="input" required value={date} onChange={(e) => setDate(e.target.value)} /></div>
-          <div className="field"><label htmlFor="co-time">Cutoff time</label><input id="co-time" type="time" className="input" required value={time} onChange={(e) => setTime(e.target.value)} /></div>
-          <button className="btn btn-green" type="submit" disabled={busy}>{lead ? "Propose cutoff" : "Set cutoff"}</button>
-          {time === "" && <button type="button" className="btn btn-outline" onClick={() => setTime(minToTime(now.minutes))}>Use the time now</button>}
-        </form>
-        {live.length > 0 && <p className="muted" style={{ margin: 0 }}>Still signed in today: {live.map((s) => s.name).join(", ")}.</p>}
-      </section>
-
-      <div className="panel table-wrap">
-        <table className="table">
-          <thead><tr><th>Day</th><th>Cutoff</th><th /></tr></thead>
-          <tbody>
-            {cutoffs.length === 0 && <tr><td colSpan={3} className="muted center">No cutoffs set.</td></tr>}
-            {cutoffs.map(([d, t]) => (
-              <tr key={d}><td>{fmtDate(d)}</td><td><strong>{fmtTime(t)}</strong></td><td className="right"><button className="btn btn-danger btn-sm" disabled={busy} onClick={() => go({ action: "set-cutoff", date: d, time: "" })}>{lead ? "Propose removal" : "Remove"}</button></td></tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </>
+    <section className="panel setting">
+      <h2>Daily cutoff time</h2>
+      <p className="muted" style={{ margin: 0 }}>
+        One time for everyone, every day, until you change it. Nobody earns hours after it: sign-outs later than the cutoff are cut back to it, and anyone who forgot to sign out stops counting at it.
+        It is a current setting, not a log: it applies to all hours (past days too), so changing it changes how those hours add up.
+      </p>
+      <p style={{ margin: 0 }}><strong>Current cutoff: {current ? fmtTime(current) : "none"}</strong></p>
+      {err && <div className="notice warn" style={{ margin: 0 }}>{err}</div>}
+      {info && <div className="notice" style={{ margin: 0 }}>{info}</div>}
+      {lead && <div className="field" style={{ maxWidth: "none" }}><label htmlFor="co-reason">Reason for the admin (required)</label><input id="co-reason" className="input" maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></div>}
+      <form className="adjust-form" onSubmit={async (e) => { e.preventDefault(); await go({ action: "set-cutoff", time }) }}>
+        <div className="field"><label htmlFor="co-time">Cutoff time</label><input id="co-time" type="time" className="input" required value={time} onChange={(e) => setTime(e.target.value)} /></div>
+        <button className="btn btn-green" type="submit" disabled={busy || time === current}>{lead ? "Propose cutoff" : "Save cutoff"}</button>
+        <button type="button" className="btn btn-outline" onClick={() => setTime(minToTime(now.minutes))}>Use the time now</button>
+        {current && <button type="button" className="btn btn-danger" disabled={busy} onClick={async () => { if (await go({ action: "set-cutoff", time: "" })) setTime("") }}>{lead ? "Propose removing it" : "Remove cutoff"}</button>}
+      </form>
+      {live.length > 0 && <p className="muted" style={{ margin: 0 }}>Still signed in today: {live.map((s) => s.name).join(", ")}.</p>}
+    </section>
   )
 }
 
@@ -454,24 +504,18 @@ function GrantModal({ data, now, act, lead, onClose }: { data: ServicePayload; n
   const [why, setWhy] = useState("")
   const [date, setDate] = useState(now.date)
   const [hours, setHours] = useState("")
-  const [mode, setMode] = useState<"everyone" | "roles" | "people">("everyone")
-  const [roles, setRoles] = useState<string[]>([])
-  const [people, setPeople] = useState<string[]>([])
-  const [q, setQ] = useState("")
+  const [who, setWho] = useState<Who>(emptyWho())
   const [desc, setDesc] = useState("")
   const [reason, setReason] = useState("")
   const [sent, setSent] = useState(false)
   const { run, busy, err, info } = useRunner(act)
 
-  const allRoles = useMemo(() => [...new Set(data.people.map((p) => p.role))].sort(), [data.people])
-  const count = mode === "everyone" ? data.people.length : mode === "roles" ? data.people.filter((p) => roles.includes(p.role)).length : people.length
-  const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
-  const shown = q.trim() ? data.people.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase())) : data.people
+  const count = whoCount(who, data.people)
   const h = Number(hours)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
-    const ok = await run({ action: "grant-hours", why, date, hours: h, adminDesc: desc, target: { mode, roles, people }, ...(lead ? { reason } : {}) })
+    const ok = await run({ action: "grant-hours", why, date, hours: h, adminDesc: desc, target: who, ...(lead ? { reason } : {}) })
     if (ok) { if (lead) setSent(true); else onClose() }
   }
 
@@ -487,33 +531,7 @@ function GrantModal({ data, now, act, lead, onClose }: { data: ServicePayload; n
           <div className="field"><label htmlFor="cd-hrs">Hours each</label><input id="cd-hrs" type="number" className="input" required min="0.25" max="24" step="0.25" placeholder="e.g. 2" value={hours} onChange={(e) => setHours(e.target.value)} /></div>
         </div>
 
-        <fieldset className="grant-who">
-          <legend>Who gets the hours</legend>
-          <div className="btn-row">
-            {([["everyone", "Everyone"], ["roles", "Certain roles"], ["people", "Certain people"]] as const).map(([m, label]) => (
-              <label key={m} className={`theme-option${mode === m ? " on" : ""}`} style={{ cursor: "pointer", display: "inline-flex", alignItems: "center" }}>
-                <input type="radio" name="cd-mode" className="sr-only" checked={mode === m} onChange={() => setMode(m)} /> {label}
-              </label>
-            ))}
-          </div>
-          {mode === "roles" && (
-            <div className="check-grid">
-              {allRoles.map((r) => <label key={r}><input type="checkbox" checked={roles.includes(r)} onChange={() => setRoles(toggle(roles, r))} /> {r} <span className="muted">({data.people.filter((p) => p.role === r).length})</span></label>)}
-            </div>
-          )}
-          {mode === "people" && (
-            <>
-              <input className="input" aria-label="Search people" placeholder="Search by name…" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: "20rem" }} />
-              <div className="check-grid scroll">
-                {shown.map((p) => <label key={p.id}><input type="checkbox" checked={people.includes(p.id)} onChange={() => setPeople(toggle(people, p.id))} /> {p.name} <span className="muted">· {p.role}</span></label>)}
-                {shown.length === 0 && <span className="muted">No one matches.</span>}
-              </div>
-            </>
-          )}
-          <p className="muted" style={{ margin: 0, fontSize: ".85rem" }}>
-            {count === 0 ? "Nobody chosen yet." : `${count} ${count === 1 ? "person" : "people"}${h > 0 ? ` will each get ${fmtHours(Math.round(h * 60))}` : ""}.`}
-          </p>
-        </fieldset>
+        <WhoPicker people={data.people} value={who} onChange={setWho} legend="Who gets the hours" suffix={h > 0 ? ` will each get ${fmtHours(Math.round(h * 60))}` : ""} />
 
         <div className="field"><label htmlFor="cd-desc">Admin Description (required, volunteers see this)</label>
           <textarea id="cd-desc" className="input" rows={3} required minLength={5} maxLength={1000} placeholder="Why these hours were given, in a sentence or two" value={desc} onChange={(e) => setDesc(e.target.value)} />

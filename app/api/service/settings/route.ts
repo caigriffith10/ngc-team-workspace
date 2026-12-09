@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { readDB, writeDB } from "@/lib/db"
+import { syncSheetNotice } from "@/lib/notify"
 import { isServiceUrl } from "@/lib/links"
 import { readSheet, resolveSheetUrl } from "@/lib/serviceSheet"
 import { fail, guard } from "@/lib/session"
@@ -32,8 +33,10 @@ export async function PUT(request: Request) {
   if (typeof body?.sheetUrl !== "string") return fail("Bad request.")
   const url = body.sheetUrl.trim().slice(0, 2000)
   if (url && !isServiceUrl(url)) return fail("Paste a Google Sheets (docs.google.com) or Google Apps Script (script.google.com) link.")
-  const db = await readDB("accounts", "service")
+  const db = await readDB("accounts", "service", "notifications")
   db.service.sheetUrl = url
+  const result = await status(db)
+  if (result.connected) syncSheetNotice(db.notifications, g.user.id, "") // it works now: the "spreadsheet problem" notice goes away
   await writeDB(db)
-  return NextResponse.json(await status(db))
+  return NextResponse.json(result)
 }

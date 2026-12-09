@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { useCallback, useEffect, useRef, useState } from "react"
+import SendMessageModal from "@/components/SendMessageModal"
 import { api, send } from "@/lib/client"
 
 type Data = {
@@ -10,6 +11,8 @@ type Data = {
   unread: number
   total: number
   showUpdates: boolean
+  canSend: boolean
+  other: { id: string; at: string; text: string; read: boolean; href?: string }[]
 }
 
 const ago = (iso: string) => {
@@ -29,16 +32,21 @@ const ago = (iso: string) => {
 export default function NotificationBell() {
   const [data, setData] = useState<Data | null>(null)
   const [open, setOpen] = useState(false)
+  const [composing, setComposing] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
 
-  const refresh = useCallback(() => { api<Data>("/api/notifications").then(setData).catch(() => {}) }, [])
+  // check = true when the person "opens" things (loads the app, opens the dropdown, comes back to the tab): for the admin the server then
+  // tests the spreadsheet and keeps its one problem notice up to date. Routine refreshes (and the refresh after clearing something) don't.
+  const refresh = useCallback((check = false) => { api<Data>(`/api/notifications${check ? "?check=1" : ""}`).then(setData).catch(() => {}) }, [])
 
   useEffect(() => {
-    refresh()
-    const poll = setInterval(() => { if (!document.hidden) refresh() }, 90_000)
-    window.addEventListener("ngc:notify", refresh) // other pages say when they changed something
-    document.addEventListener("visibilitychange", refresh)
-    return () => { clearInterval(poll); window.removeEventListener("ngc:notify", refresh); document.removeEventListener("visibilitychange", refresh) }
+    refresh(true)
+    const poll = setInterval(() => { if (!document.hidden) refresh(false) }, 90_000)
+    const onNotify = () => refresh(false) // other pages say when they changed something
+    const onVisible = () => { if (!document.hidden) refresh(true) }
+    window.addEventListener("ngc:notify", onNotify)
+    document.addEventListener("visibilitychange", onVisible)
+    return () => { clearInterval(poll); window.removeEventListener("ngc:notify", onNotify); document.removeEventListener("visibilitychange", onVisible) }
   }, [refresh])
 
   useEffect(() => {
@@ -51,13 +59,15 @@ export default function NotificationBell() {
   }, [open])
 
   async function mark(body: Record<string, unknown>) {
-    try { await api("/api/notifications", send("POST", body)); refresh() } catch { /* not worth interrupting anyone for */ }
+    try { await api("/api/notifications", send("POST", body)); refresh(false) } catch { /* not worth interrupting anyone for */ }
   }
+  // Clicking a notification clears it (the list is refreshed from the server).
+  const dismiss = (id: string) => { void mark({ action: "dismiss", id }) }
 
   const total = data?.total ?? 0
   return (
     <div className="notif-wrap" ref={wrap}>
-      <button className="nav-bell" aria-haspopup="true" aria-expanded={open} aria-label={total ? `Notifications: ${total} new` : "Notifications"} title="Notifications" onClick={() => { setOpen((v) => !v); refresh() }}>
+      <button className="nav-bell" aria-haspopup="true" aria-expanded={open} aria-label={total ? `Notifications: ${total} new` : "Notifications"} title="Notifications" onClick={() => { setOpen((v) => !v); refresh(true) }}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" />
         </svg>
@@ -70,7 +80,7 @@ export default function NotificationBell() {
             <span>Notifications</span>
             <span className="notif-tools">
               {data && data.unread > 0 && <button onClick={() => mark({ action: "readAll" })}>Mark all read</button>}
-              {data && data.items.length > 0 && <button onClick={() => mark({ action: "clear" })}>Clear all</button>}
+              {data && data.items.length + data.other.length > 0 && <button onClick={() => mark({ action: "clear" })}>Clear all</button>}
             </span>
           </div>
 
@@ -86,17 +96,34 @@ export default function NotificationBell() {
             </>
           )}
 
-          {data?.showUpdates !== false && <div className="notif-label">Account updates</div>}
+          {data?.showUpdates !== false && (
+            <div className="notif-label notif-label-row"><span>Account updates</span>{data && data.items.length > 0 && <button onClick={() => mark({ action: "clear", section: "updates" })}>Clear</button>}</div>
+          )}
           {!data && <div className="notif-empty">Loading...</div>}
           {data && data.showUpdates && data.items.length === 0 && <div className="notif-empty">Nothing new. You&apos;re all caught up.</div>}
           {data?.items.map((n) => (
-            <button key={n.id} className={`notif-item${n.read ? "" : " unread"}`} onClick={() => { if (!n.read) void mark({ action: "read", id: n.id }) }}>
+            <button key={n.id} className={`notif-item${n.read ? "" : " unread"}`} onClick={() => dismiss(n.id)} title="Click to clear">
               {n.text}
               <time dateTime={n.at}>{ago(n.at)}</time>
             </button>
           ))}
+
+          <div className="notif-label notif-label-row"><span>Other</span>{data && data.other.length > 0 && <button onClick={() => mark({ action: "clear", section: "other" })}>Clear</button>}</div>
+          {data && data.other.length === 0 && <div className="notif-empty">{data.canSend ? "Nothing here. Spreadsheet problems and low attendance alerts show up here." : "No messages."}</div>}
+          {data?.other.map((n) => n.href
+            ? <Link key={n.id} href={n.href} className="notif-item unread" onClick={() => { dismiss(n.id); setOpen(false) }}>{n.text}<time dateTime={n.at}>{ago(n.at)}</time></Link>
+            : (
+              <button key={n.id} className={`notif-item${n.read ? "" : " unread"}`} onClick={() => dismiss(n.id)} title="Click to clear">
+                <span className="notif-from">Message from admin</span>
+                {n.text}
+                <time dateTime={n.at}>{ago(n.at)}</time>
+              </button>
+            ))}
+
+          {data?.canSend && <button className="notif-send" onClick={() => { setOpen(false); setComposing(true) }}>✉ Send a message to people</button>}
         </div>
       )}
+      {composing && <SendMessageModal onClose={() => setComposing(false)} />}
     </div>
   )
 }

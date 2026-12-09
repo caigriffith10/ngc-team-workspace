@@ -45,7 +45,7 @@ export type SessionCalc = {
 export function calcSession(s: SheetSession, svc: ServiceData, now: Now): SessionCalc {
   const start = toMin(s.signIn) ?? 0
   const outRaw = s.signOut ? toMin(s.signOut) : null
-  const cutoff = svc.cutoffs[s.date] ? toMin(svc.cutoffs[s.date]) : null
+  const cutoff = svc.cutoffTime ? toMin(svc.cutoffTime) : null // one standing cutoff for every day
   let end: number | null = null
   let live = false, noSignOut = false, capped = false
 
@@ -84,6 +84,32 @@ export function hoursFor(userId: string, sessions: SheetSession[], svc: ServiceD
 }
 export const lineMinutes = (l: HoursLine) => (l.kind === "session" ? l.calc.minutes : l.minutes)
 
+// ---------- semesters ----------
+export type Semester = { key: string; label: string }
+/** Hours are grouped by semester: Spring = Jan to May, Summer = Jun to Jul, Fall = Aug to Dec. Change the months here if the program's semesters differ. */
+export function semesterOf(date: string): Semester {
+  const y = Number(date.slice(0, 4)), m = Number(date.slice(5, 7))
+  const [i, name] = m <= 5 ? [0, "Spring"] : m <= 7 ? [1, "Summer"] : [2, "Fall"]
+  return { key: `${y}-${i}`, label: `${name} ${y}` }
+}
+/** "2026-2" -> "Fall 2026" (the key semesterOf gives). */
+export const semesterLabelOf = (key: string) => `${["Spring", "Summer", "Fall"][Number(key.slice(5))] ?? "Semester"} ${key.slice(0, 4)}`
+export type SemesterGroup = { semester: Semester; lines: HoursLine[]; minutes: number }
+/** One group per semester that has any entries, newest semester first (entries inside keep their newest-first order). */
+export function groupBySemester(lines: HoursLine[]): SemesterGroup[] {
+  const map = new Map<string, SemesterGroup>()
+  for (const l of lines) {
+    const sem = semesterOf(l.date)
+    const g = map.get(sem.key) ?? { semester: sem, lines: [], minutes: 0 }
+    g.lines.push(l)
+    g.minutes += lineMinutes(l)
+    map.set(sem.key, g)
+  }
+  return [...map.values()].sort((a, b) => (a.semester.key < b.semester.key ? 1 : -1))
+}
+/** Hours earned in the semester that today falls in. */
+export const semesterMinutes = (lines: HoursLine[], today: string) => lines.filter((l) => semesterOf(l.date).key === semesterOf(today).key).reduce((t, l) => t + lineMinutes(l), 0)
+
 // ---------- attendance ----------
 export type DayStatus = { date: string; status: AttStatus | "none"; source: "sheet" | "admin" | "none"; scheduled: boolean; title: string }
 
@@ -111,6 +137,19 @@ export function attStats(days: DayStatus[]): AttStats {
   return { present, absent, counted, percent: counted ? Math.round((present / counted) * 100) : null }
 }
 
+export type DaySemester = { semester: Semester; days: DayStatus[]; stats: AttStats }
+/** One group per semester with attendance days, newest first. */
+export function groupDaysBySemester(days: DayStatus[]): DaySemester[] {
+  const map = new Map<string, { semester: Semester; days: DayStatus[] }>()
+  for (const d of days) {
+    const sem = semesterOf(d.date)
+    const g = map.get(sem.key) ?? { semester: sem, days: [] }
+    g.days.push(d)
+    map.set(sem.key, g)
+  }
+  return [...map.values()].sort((a, b) => (a.semester.key < b.semester.key ? 1 : -1)).map((g) => ({ ...g, stats: attStats(g.days) }))
+}
+
 /** Per month (oldest first) for the chart. */
 export function byMonth(days: DayStatus[]): { month: string; label: string; present: number; absent: number }[] {
   const m = new Map<string, { present: number; absent: number }>()
@@ -136,6 +175,30 @@ export const REQUEST_RETENTION_DAYS = 100
  * hours entry (same date, same hours): clearing the request never lowers anyone's hours.
  * Approved attendance requests and Senior Lead requests already took effect when approved, so they can simply go.
  */
+/** An approved missing-hours request, turned into a plain hours entry so its hours survive the request being cleared. */
+const approvedAsEntry = (r: HoursRequest, fallbackIso: string): HoursEntry => ({
+  id: uid(), userId: r.userId, date: r.date, minutes: r.approvedMinutes ?? r.minutes,
+  note: `Approved missing-hours request: ${r.desc}`.slice(0, 500), byName: r.decidedByName || "Admin", createdAt: r.decidedAt ?? fallbackIso,
+})
+
+/** Clears every reviewed (approved or denied) request of one kind right now. Waiting ones stay. Approved hours stay in the total. Returns how many were cleared. */
+export function clearReviewed(svc: ServiceData, kind: "hours" | "attendance"): number {
+  if (kind === "attendance") {
+    const n = svc.attRequests.filter((r) => r.status !== "pending").length
+    svc.attRequests = svc.attRequests.filter((r) => r.status === "pending")
+    return n
+  }
+  const keep: HoursRequest[] = []
+  let n = 0
+  for (const r of svc.requests) {
+    if (r.status === "pending") { keep.push(r); continue }
+    n++
+    if (r.status === "approved") svc.entries.push(approvedAsEntry(r, new Date().toISOString()))
+  }
+  svc.requests = keep
+  return n
+}
+
 export function pruneReviewed(svc: ServiceData, nowMs: number = Date.now()): boolean {
   const cutoff = nowMs - REQUEST_RETENTION_DAYS * 86_400_000
   const old = (decidedAt: string | null, status: string) => status !== "pending" && !!decidedAt && Date.parse(decidedAt) < cutoff
@@ -145,9 +208,7 @@ export function pruneReviewed(svc: ServiceData, nowMs: number = Date.now()): boo
   for (const r of svc.requests) {
     if (!old(r.decidedAt, r.status)) { keepHours.push(r); continue }
     changed = true
-    if (r.status === "approved") {
-      svc.entries.push({ id: uid(), userId: r.userId, date: r.date, minutes: r.approvedMinutes ?? r.minutes, note: `Approved missing-hours request: ${r.desc}`.slice(0, 500), byName: r.decidedByName || "Admin", createdAt: r.decidedAt ?? new Date(nowMs).toISOString() })
-    }
+    if (r.status === "approved") svc.entries.push(approvedAsEntry(r, new Date(nowMs).toISOString()))
   }
   if (keepHours.length !== svc.requests.length) svc.requests = keepHours
 

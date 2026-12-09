@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { Pill } from "@/components/StatusPill"
+import ClearReviewed from "@/components/ClearReviewed"
 import RetentionNote from "@/components/RetentionNote"
 import { HoursProposal, RequestStatus } from "@/lib/types"
 import { useRunner } from "@/lib/useService"
@@ -16,6 +17,7 @@ export default function ProposalsList({ proposals, act, lead }: { proposals: Hou
   const all = [...proposals].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
   const pending = all.filter((p) => p.status === "pending")
   const decided = all.filter((p) => p.status !== "pending")
+  const { run, busy } = useRunner(act)
   return (
     <>
       <RetentionNote />
@@ -23,7 +25,10 @@ export default function ProposalsList({ proposals, act, lead }: { proposals: Hou
       <div className="req-list">{pending.map((p) => <ProposalCard key={p.id} p={p} act={act} lead={lead} />)}</div>
       {decided.length > 0 && (
         <>
-          <div className="btn-row" style={{ margin: "1.25rem 0 .5rem" }}><button className="btn btn-outline btn-sm" onClick={() => setShowDecided((v) => !v)}>{showDecided ? "Hide" : "Show"} reviewed ({decided.length})</button></div>
+          <div className="btn-row" style={{ margin: "1.25rem 0 .5rem" }}>
+            <button className="btn btn-outline btn-sm" onClick={() => setShowDecided((v) => !v)}>{showDecided ? "Hide" : "Show"} reviewed ({decided.length})</button>
+            <ClearReviewed count={decided.length} what={decided.length === 1 ? (lead ? "request of yours" : "Senior Lead request") : (lead ? "requests of yours" : "Senior Lead requests")} busy={busy} onClear={() => run({ action: "clear-reviewed", kind: "proposals" })} />
+          </div>
           {showDecided && <div className="req-list">{decided.map((p) => <ProposalCard key={p.id} p={p} act={act} lead={lead} />)}</div>}
         </>
       )}

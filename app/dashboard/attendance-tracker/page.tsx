@@ -3,9 +3,12 @@
 import { useSearchParams } from "next/navigation"
 import { Suspense, useEffect, useMemo, useState } from "react"
 import Modal from "@/components/Modal"
+import ClearReviewed from "@/components/ClearReviewed"
 import RetentionNote from "@/components/RetentionNote"
+import SemesterPanels from "@/components/SemesterPanels"
+import { saveAttendancePdf } from "@/lib/attendanceRender"
 import { Pill } from "@/components/StatusPill"
-import { DayStatus, Now, attStats, byMonth, daysFor, fmtDate } from "@/lib/service"
+import { DayStatus, Now, attStats, byMonth, daysFor, fmtDate, groupDaysBySemester, semesterOf } from "@/lib/service"
 import { RequestStatus } from "@/lib/types"
 import { ServicePayload, useRunner, useService } from "@/lib/useService"
 
@@ -134,33 +137,20 @@ function PersonView({ data, userId, now, act, admin }: { data: ServicePayload; u
   const { run, busy, err } = useRunner(act)
   const reqs = data.service.attRequests.filter((r) => r.userId === userId).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
   const pendingDates = new Set(reqs.filter((r) => r.status === "pending").map((r) => r.date))
-  const shown = showAll ? days : days.filter((d) => d.status !== "none" || d.scheduled).slice(0, 60)
+  const shown = showAll ? days : days.filter((d) => d.status !== "none" || d.scheduled)
+  const person = data.people.find((p) => p.id === userId)
+  const [exporting, setExporting] = useState(false)
+  const [exportErr, setExportErr] = useState("")
+  async function exportPdf() {
+    setExporting(true); setExportErr("")
+    try { await saveAttendancePdf({ name: person?.name ?? "Attendance", role: person?.role ?? "" }, days) } catch (e) { setExportErr((e as Error).message || "Couldn't make the PDF.") } finally { setExporting(false) }
+  }
 
-  return (
-    <>
-      <div className="stat-grid" style={{ marginBottom: "1.5rem" }}>
-        <div className="stat green"><div className="stat-value">{stats.percent === null ? "—" : `${stats.percent}%`}</div><div className="stat-label">Attendance</div></div>
-        <div className="stat"><div className="stat-value">{stats.present}</div><div className="stat-label">Days present</div></div>
-        <div className="stat purple"><div className="stat-value">{stats.absent}</div><div className="stat-label">Days absent</div></div>
-      </div>
-
-      <section className="panel setting"><h2>By month</h2><MonthChart days={days} /></section>
-
-      {err && <div className="notice warn">{err}</div>}
-
-      <div className="toolbar">
-        <h2 style={{ margin: 0, fontSize: "1.2rem" }}>Days</h2>
-        <div className="btn-row">
-          <button className="btn btn-outline btn-sm" onClick={() => setShowAll((v) => !v)}>{showAll ? "Only class days" : "Show every day"}</button>
-          {!admin && <button className="btn btn-green btn-sm" onClick={() => setAsking("")}>Request a change</button>}
-        </div>
-      </div>
-      <div className="panel table-wrap">
+  const renderDays = (ds: DayStatus[]) => (
         <table className="table">
           <thead><tr><th>Date</th><th>Class</th><th>Status</th><th>From</th><th /></tr></thead>
           <tbody>
-            {shown.length === 0 && <tr><td colSpan={5} className="muted center">No class days yet.</td></tr>}
-            {shown.map((d) => (
+            {ds.map((d) => (
               <tr key={d.date}>
                 <td>{fmtDate(d.date)}</td>
                 <td>{d.title || (d.scheduled ? "Class day" : <span className="muted">—</span>)}</td>
@@ -188,7 +178,34 @@ function PersonView({ data, userId, now, act, admin }: { data: ServicePayload; u
             ))}
           </tbody>
         </table>
+  )
+
+  return (
+    <>
+      <div className="stat-grid" style={{ marginBottom: "1.5rem" }}>
+        <div className="stat green"><div className="stat-value">{stats.percent === null ? "—" : `${stats.percent}%`}</div><div className="stat-label">Attendance</div></div>
+        <div className="stat"><div className="stat-value">{stats.present}</div><div className="stat-label">Days present</div></div>
+        <div className="stat purple"><div className="stat-value">{stats.absent}</div><div className="stat-label">Days absent</div></div>
       </div>
+
+      <section className="panel setting"><h2>By month</h2><MonthChart days={days} /></section>
+
+      {err && <div className="notice warn">{err}</div>}
+      {exportErr && <div className="notice warn">{exportErr}</div>}
+
+      <div className="toolbar">
+        <h2 style={{ margin: 0, fontSize: "1.2rem" }}>Days</h2>
+        <div className="btn-row">
+          <button className="btn btn-outline btn-sm" onClick={exportPdf} disabled={exporting || days.every((d) => d.status === "none")}>{exporting ? "Preparing..." : "Export PDF"}</button>
+          <button className="btn btn-outline btn-sm" onClick={() => setShowAll((v) => !v)}>{showAll ? "Only class days" : "Show every day"}</button>
+          {!admin && <button className="btn btn-green btn-sm" onClick={() => setAsking("")}>Request a change</button>}
+        </div>
+      </div>
+      <SemesterPanels nowDate={now.date} empty="No class days yet." sections={groupDaysBySemester(shown).map((g) => ({
+        key: g.semester.key, label: g.semester.label, entries: g.days.length,
+        summary: `${g.stats.percent === null ? "n/a" : g.stats.percent + "%"} · ${g.stats.present} present · ${g.stats.absent} absent`,
+        body: renderDays(g.days),
+      }))} />
 
       {reqs.length > 0 && (
         <>
@@ -251,7 +268,7 @@ function MyAttendance({ data, now, act, load, refreshing, modeBar }: { data: Ser
     <main className="dash-main">
       <Head title="My Attendance" sub="Your attendance, read from the spreadsheet." refreshing={refreshing} load={load} />
       {modeBar}
-      {!data.sheet.connected && <div className="notice warn">{data.sheet.message}</div>}
+      {data.isAdmin && !data.sheet.connected && <div className="notice warn">{data.sheet.message}</div>}
       <PersonView data={data} userId={data.meId} now={now} act={act} admin={false} />
     </main>
   )
@@ -260,12 +277,13 @@ function MyAttendance({ data, now, act, load, refreshing, modeBar }: { data: Ser
 // ============================ admin ============================
 
 function AdminAttendance({ data, now, act, load, refreshing, modeBar }: { data: ServicePayload; now: Now; act: Act; load: () => void; refreshing: boolean; modeBar?: React.ReactNode }) {
-  const [tab, setTab] = useState<"team" | "requests">("team")
+  const [tab, setTab] = useState<"team" | "requests" | "low">("team")
   const wantTab = useSearchParams().get("tab")
-  useEffect(() => { if (wantTab === "team" || wantTab === "requests") setTab(wantTab) }, [wantTab])
+  useEffect(() => { if (wantTab === "team" || wantTab === "requests" || wantTab === "low") setTab(wantTab) }, [wantTab])
   const [who, setWho] = useState<string | null>(null)
   const pending = data.service.attRequests.filter((r) => r.status === "pending").length
   const person = data.people.find((p) => p.id === who)
+  const lowCount = data.service.attAlerts.filter((a) => !a.dismissed).length
   const rows = useMemo(() => data.people.map((p) => ({ ...p, stats: attStats(personDays(data, p.id, now)) })), [data, now])
 
   return (
@@ -274,7 +292,7 @@ function AdminAttendance({ data, now, act, load, refreshing, modeBar }: { data: 
         {person && <button className="btn btn-outline" onClick={() => setWho(null)}>← Everyone</button>}
       </Head>
       {modeBar}
-      {!data.sheet.connected && <div className="notice warn">{data.sheet.message}</div>}
+      {data.isAdmin && !data.sheet.connected && <div className="notice warn">{data.sheet.message}</div>}
 
       {person ? (
         <>
@@ -286,6 +304,7 @@ function AdminAttendance({ data, now, act, load, refreshing, modeBar }: { data: 
           <div className="tabs" role="tablist">
             <button role="tab" aria-selected={tab === "team"} className={`tab${tab === "team" ? " active" : ""}`} onClick={() => setTab("team")}>Volunteers</button>
             <button role="tab" aria-selected={tab === "requests"} className={`tab${tab === "requests" ? " active" : ""}`} onClick={() => setTab("requests")}>Volunteer requests{pending > 0 && <span className="pill amber">{pending}</span>}</button>
+            {data.isAdmin && <button role="tab" aria-selected={tab === "low"} className={`tab${tab === "low" ? " active" : ""}`} onClick={() => setTab("low")}>Low attendance{lowCount > 0 && <span className="pill amber">{lowCount}</span>}</button>}
           </div>
           {tab === "team" && (
             <div className="panel table-wrap">
@@ -306,6 +325,7 @@ function AdminAttendance({ data, now, act, load, refreshing, modeBar }: { data: 
             </div>
           )}
           {tab === "requests" && <AttRequests data={data} act={act} onOpen={setWho} />}
+          {tab === "low" && data.isAdmin && <LowAttendance data={data} now={now} act={act} onOpen={setWho} />}
         </>
       )}
     </main>
@@ -317,6 +337,7 @@ function AttRequests({ data, act, onOpen }: { data: ServicePayload; act: Act; on
   const all = [...data.service.attRequests].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
   const pending = all.filter((r) => r.status === "pending")
   const decided = all.filter((r) => r.status !== "pending")
+  const { run, busy } = useRunner(act)
   return (
     <>
       <RetentionNote />
@@ -324,7 +345,10 @@ function AttRequests({ data, act, onOpen }: { data: ServicePayload; act: Act; on
       <div className="req-list">{pending.map((r) => <AttCard key={r.id} r={r} data={data} act={act} onOpen={onOpen} />)}</div>
       {decided.length > 0 && (
         <>
-          <div className="btn-row" style={{ margin: "1.25rem 0 .5rem" }}><button className="btn btn-outline btn-sm" onClick={() => setShowDecided((v) => !v)}>{showDecided ? "Hide" : "Show"} reviewed requests ({decided.length})</button></div>
+          <div className="btn-row" style={{ margin: "1.25rem 0 .5rem" }}>
+            <button className="btn btn-outline btn-sm" onClick={() => setShowDecided((v) => !v)}>{showDecided ? "Hide" : "Show"} reviewed requests ({decided.length})</button>
+            {data.isAdmin && <ClearReviewed count={decided.length} what={decided.length === 1 ? "volunteer request" : "volunteer requests"} busy={busy} onClear={() => run({ action: "clear-reviewed", kind: "attendance" })} />}
+          </div>
           {showDecided && <div className="req-list">{decided.map((r) => <AttCard key={r.id} r={r} data={data} act={act} onOpen={onOpen} />)}</div>}
         </>
       )}
@@ -357,5 +381,58 @@ function AttCard({ r, data, act, onOpen }: { r: ServicePayload["service"]["attRe
         <div className="btn-row">{r.adminNote && <span className="muted">Note: {r.adminNote}</span>}<span className="muted" style={{ fontSize: ".82rem" }}>by {r.decidedByName}</span></div>
       )}
     </div>
+  )
+}
+
+/** Admin only: tell me when someone's attendance for a finished semester is below a percent I choose. Nothing is checked until the semester is over. */
+function LowAttendance({ data, now, act, onOpen }: { data: ServicePayload; now: Now; act: Act; onOpen: (id: string) => void }) {
+  const cfg = data.service.attSettings
+  const [enabled, setEnabled] = useState(cfg.alertEnabled)
+  const [below, setBelow] = useState(String(cfg.alertBelow))
+  const [saved, setSaved] = useState(false)
+  const { run, busy, err } = useRunner(act)
+  const name = (id: string) => data.people.find((p) => p.id === id)?.name ?? "(deleted account)"
+  const alerts = [...data.service.attAlerts].sort((a, b) => (a.at < b.at ? 1 : -1))
+  const open = alerts.filter((a) => !a.dismissed)
+
+  // The semester ends with its last NextGen meeting on the schedule; the check runs the day after.
+  const cur = semesterOf(now.date)
+  const end = data.schedule.map((d) => d.date).filter((d) => semesterOf(d).key === cur.key).sort().pop()
+
+  return (
+    <>
+      <section className="panel setting">
+        <h2>Low attendance alerts</h2>
+        <p className="muted" style={{ margin: 0 }}>
+          Get an alert when someone finishes a semester with attendance below a percent you choose. Nothing is checked or sent before the semester is over: it ends with the last NextGen meeting on the schedule, and the check runs the day after.
+          {end ? (end >= now.date ? ` ${cur.label} ends with the meeting on ${fmtDate(end)}.` : ` The last ${cur.label} meeting on the schedule was ${fmtDate(end)}.`) : " There are no meetings on the schedule for this semester yet."}
+        </p>
+        {err && <div className="notice warn" style={{ margin: 0 }}>{err}</div>}
+        {saved && <div className="notice" style={{ margin: 0 }}>Saved.</div>}
+        <form className="adjust-form" onSubmit={async (e) => { e.preventDefault(); setSaved(false); if (await run({ action: "set-att-alert", enabled, below: Number(below) })) setSaved(true) }}>
+          <label className="check-line" style={{ alignSelf: "center" }}><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Alert me</label>
+          <div className="field"><label htmlFor="low-pct">When attendance ends below (%)</label><input id="low-pct" type="number" className="input" min="1" max="100" step="1" required value={below} onChange={(e) => setBelow(e.target.value)} /></div>
+          <button className="btn btn-green" type="submit" disabled={busy}>Save</button>
+        </form>
+      </section>
+
+      <h2 style={{ margin: "1.5rem 0 .75rem", fontSize: "1.2rem" }}>Alerts</h2>
+      {alerts.length === 0 && <div className="empty-note"><span>No alerts yet. They appear here, and in your notifications under Other, after a semester ends.</span></div>}
+      <div className="req-list">
+        {alerts.map((a) => (
+          <div key={a.id} className="panel req-card">
+            <div className="req-top">
+              <div><strong>{name(a.userId)}</strong> <span className="muted">· {a.semesterLabel}: <strong>{a.percent}%</strong> (below {a.below}%)</span></div>
+              {a.dismissed ? <Pill tone="gray">Dismissed</Pill> : <Pill tone="amber">New</Pill>}
+            </div>
+            <div className="btn-row" style={{ marginTop: ".6rem" }}>
+              <button className="btn btn-outline btn-sm" onClick={() => onOpen(a.userId)}>Open their record</button>
+              {!a.dismissed && <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => run({ action: "dismiss-att-alert", id: a.id })}>Dismiss</button>}
+            </div>
+          </div>
+        ))}
+      </div>
+      {open.length > 1 && <div className="btn-row" style={{ marginTop: ".75rem" }}><button className="btn btn-outline btn-sm" disabled={busy} onClick={() => run({ action: "dismiss-att-alert", id: "all" })}>Dismiss all</button></div>}
+    </>
   )
 }

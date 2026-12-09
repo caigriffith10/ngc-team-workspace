@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server"
 import { readDB, writeDB } from "@/lib/db"
 import { notify } from "@/lib/notify"
-import { calcSession, fmtDate, fmtHM, fmtHours, fmtTime, nowET, pruneReviewed, toMin } from "@/lib/service"
+import { evaluateAttendanceAlerts } from "@/lib/attendanceAlerts"
+import { calcSession, clearReviewed, fmtDate, fmtHM, fmtHours, fmtTime, nowET, pruneReviewed, semesterLabelOf, semesterOf, toMin } from "@/lib/service"
 import { readSheet, resolveSheetUrl } from "@/lib/serviceSheet"
 import { fail, guard, permsFor, todayET } from "@/lib/session"
-import { Account, ServiceData, uid } from "@/lib/types"
+import { pickTargets } from "@/lib/targets"
+import { Account, ServiceData, SheetSession, emptyService, uid } from "@/lib/types"
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const TIME = /^\d{2}:\d{2}$/
@@ -13,7 +15,7 @@ const dateOk = (d: unknown): d is string => typeof d === "string" && DATE.test(d
 
 /** Edits to someone's service hours. Admins apply them; Senior Leads (manageHours) can only send them as hours edit requests.
  *  (Approving or denying a volunteer's own missing-hours request is not here: a lead may do that directly.) */
-const HOUR_ACTIONS = new Set(["adjust-hours", "delete-entry", "override-session", "clear-override", "reopen-hours", "set-cutoff", "grant-hours"])
+const HOUR_ACTIONS = new Set(["adjust-hours", "delete-entry", "override-session", "clear-override", "reopen-hours", "remove-request", "set-cutoff", "grant-hours"])
 /** Actions that change attendance. Admins and roles with manageAttendance apply them at once. */
 const ATT_ACTIONS = new Set(["set-attendance", "decide-attendance"])
 /** The only fields a proposal keeps from the request body. */
@@ -33,7 +35,9 @@ export async function GET() {
   const sheet = await readSheet(resolveSheetUrl(db.service.sheetUrl), db.accounts)
   const svc = db.service
   const me = g.user.id
-  if (pruneReviewed(svc)) await writeDB(db) // clears reviewed requests older than 100 days (see lib/service.ts)
+  // End-of-semester low attendance check (admin loads only; does nothing until a semester is over).
+  const alertsChanged = isAdmin && evaluateAttendanceAlerts(svc, db.accounts, db.schedule, sheet.connected ? sheet : null, todayET())
+  if (pruneReviewed(svc) || alertsChanged) await writeDB(db) // clears reviewed requests older than 100 days (see lib/service.ts)
 
   const people = db.accounts.filter((a) => a.role !== "Admin" && (seeAll || a.id === me)).map((a) => ({ id: a.id, name: a.name, role: a.role }))
   const keep = <T extends { userId: string | null }>(rows: T[]) => (seeAll ? rows : rows.filter((r) => r.userId === me))
@@ -46,7 +50,10 @@ export async function GET() {
     notes: filterRec(svc.notes), overrides: filterRec(svc.overrides),
     attOverrides: keep(svc.attOverrides), attRequests: keep(svc.attRequests),
     // Admins see every proposal; a lead sees only their own; nobody else sees any.
-    proposals: isAdmin ? svc.proposals : canManageHours ? svc.proposals.filter((p) => p.proposedBy === me) : [],
+    attSettings: isAdmin ? svc.attSettings : emptyService().attSettings, // alert settings and alerts are for the admin only
+    attAlerts: isAdmin ? svc.attAlerts : [],
+    attChecked: [],
+    proposals: isAdmin ? svc.proposals : canManageHours ? svc.proposals.filter((p) => p.proposedBy === me && !p.leadCleared) : [],
   }
   // A volunteer sees what happened to their own records, never who made the change (it could be a Senior Lead acting on a request).
   // (copies, never the stored objects: the stored ones can be saved later in this same request)
@@ -61,7 +68,7 @@ export async function GET() {
     isAdmin, canManageAtt, canManageHours, meId: me, now: nowET(), people,
     sheet: sheet.connected
       ? { connected: true, fetchedAt: sheet.fetchedAt }
-      : { connected: false, message: sheet.message, fetchedAt: sheet.fetchedAt },
+      : { connected: false, message: isAdmin ? sheet.message : "", fetchedAt: sheet.fetchedAt }, // only the admin is told what is wrong with the spreadsheet
     sessions: sheet.connected ? keep(sheet.sessions) : [],
     attendance: sheet.connected ? keep(sheet.attendance) : [],
     schedule: db.schedule.map((d) => ({ date: d.date, title: d.title })),
@@ -69,18 +76,9 @@ export async function GET() {
   })
 }
 
-/** Who a custom day gives hours to: everyone, some roles, or some people. Admins never receive hours. */
-function grantTargets(target: unknown, accounts: Account[]): string[] {
-  const t = (target ?? {}) as { mode?: string; roles?: unknown; people?: unknown }
-  const pool = accounts.filter((a) => a.role !== "Admin")
-  if (t.mode === "everyone") return pool.map((a) => a.id)
-  if (t.mode === "roles" && Array.isArray(t.roles)) return pool.filter((a) => (t.roles as unknown[]).includes(a.role)).map((a) => a.id)
-  if (t.mode === "people" && Array.isArray(t.people)) return pool.filter((a) => (t.people as unknown[]).includes(a.id)).map((a) => a.id)
-  return []
-}
+const grantTargets = pickTargets
 
-/** notify() tells the affected person what changed. It never says who did it (so a Senior Lead's involvement is never revealed). */
-type Ctx = { svc: ServiceData; accounts: Account[]; byName: string; now: string; notify: (userId: string, text: string) => void }
+type Ctx = { svc: ServiceData; accounts: Account[]; byName: string; now: string; notify: (userId: string, text: string) => void; sessions?: SheetSession[] }
 const withNote = (n: unknown) => (typeof n === "string" && n.trim() ? ` Note: ${n.trim().slice(0, 200)}` : "")
 
 /** Does the change an admin would make. Returns an error message, or null when it worked. */
@@ -146,11 +144,32 @@ function apply(b: Record<string, unknown>, c: Ctx): string | null {
       tell(r.userId, `Your missing-hours request for ${fmtDate(r.date)} is being reviewed again.`)
       return null
     }
+    case "remove-request": {
+      // Take a missing-hours request away completely (an approved one stops counting).
+      const r = svc.requests.find((x) => x.id === b.id)
+      if (!r) return "That request no longer exists."
+      svc.requests = svc.requests.filter((x) => x.id !== b.id)
+      tell(r.userId, `Your missing-hours request for ${fmtDate(r.date)} was removed${r.status === "approved" ? `, so its ${fmtHours(r.approvedMinutes ?? r.minutes)} no longer count` : ""}.`)
+      return null
+    }
+    case "remove-semester-hours": {
+      // Admin only: remove every set of hours one volunteer has in one semester (adjustments, requests, and sheet sessions).
+      if (!personOk(b.userId)) return "Pick a volunteer."
+      const key = text(b.semester, 10)
+      if (!/^\d{4}-[0-2]$/.test(key)) return "Pick a semester."
+      const owner = b.userId as string
+      const inSem = (d: string) => semesterOf(d).key === key
+      svc.entries = svc.entries.filter((e) => !(e.userId === owner && inSem(e.date)))
+      svc.requests = svc.requests.filter((r) => !(r.userId === owner && inSem(r.date)))
+      for (const s of c.sessions ?? []) if (s.userId === owner && inSem(s.date)) svc.overrides[s.key] = { minutes: null, void: true, byName, at: now }
+      tell(owner, `Your ${semesterLabelOf(key)} service hours were removed.`)
+      return null
+    }
     case "set-cutoff": {
-      if (!dateOk(b.date)) return "Pick a date."
+      // The one standing cutoff: it applies to everyone's hours on every day until it is changed or removed.
       const t = text(b.time, 5)
-      if (t === "") delete svc.cutoffs[b.date]
-      else if (TIME.test(t) && (toMin(t) as number) < 1440) svc.cutoffs[b.date] = t
+      if (t === "") svc.cutoffTime = ""
+      else if (TIME.test(t) && (toMin(t) as number) < 1440) svc.cutoffTime = t
       else return "Enter a valid time."
       return null
     }
@@ -256,12 +275,21 @@ async function describe(b: Record<string, unknown>, c: Ctx): Promise<{ summary: 
         { label: "Reason", value: text(b.why, 120) }, { label: "Admin Description (volunteers will see)", value: text(b.adminDesc, 1000) },
       ])
     }
+    case "remove-request": {
+      const r = c.svc.requests.find((x) => x.id === b.id)
+      return out(`Remove ${r ? nameOf(r.userId) + "'s" : "a"} missing-hours request`, r?.userId ?? null, [
+        { label: "Volunteer", value: r ? nameOf(r.userId) : "" }, { label: "Date", value: r ? day(r.date) : "" },
+        { label: "Time", value: r ? `${fmtTime(r.startTime)} – ${fmtTime(r.endTime)}` : "" }, { label: "Asked for", value: r ? fmtHM(r.minutes) : "" },
+        { label: "Counted now", value: r && r.status === "approved" ? fmtHM(r.approvedMinutes ?? r.minutes) : "0h 00m" },
+        { label: "Volunteer's description", value: r?.desc ?? "" }, { label: "Status", value: r?.status ?? "" },
+      ])
+    }
     case "set-cutoff": {
       const t = text(b.time, 5)
-      const old = typeof b.date === "string" ? c.svc.cutoffs[b.date] : ""
-      return out(t ? `Set the ${day(b.date)} cutoff to ${fmtTime(t)}` : `Remove the ${day(b.date)} cutoff`, null, [
-        { label: "Applies to", value: "Everyone that day" }, { label: "Date", value: day(b.date) },
-        { label: "Current cutoff", value: old ? fmtTime(old) : "none" }, { label: "New cutoff", value: t ? fmtTime(t) : "none (removed)" },
+      return out(t ? `Set the daily cutoff to ${fmtTime(t)} for everyone` : "Remove the daily cutoff", null, [
+        { label: "Applies to", value: "Everyone's hours, every day, until it is changed" },
+        { label: "Current cutoff", value: c.svc.cutoffTime ? fmtTime(c.svc.cutoffTime) : "none" },
+        { label: "New cutoff", value: t ? fmtTime(t) : "none (removed)" },
       ])
     }
   }
@@ -337,6 +365,21 @@ export async function POST(request: Request) {
     return done()
   }
 
+  // Clear reviewed (approved/denied) requests off a list. Admins clear volunteer hours/attendance requests and any Senior Lead request;
+  // a Senior Lead can clear their own reviewed hours edit requests. Waiting ones are never cleared, and approved hours stay in the total.
+  if (action === "clear-reviewed") {
+    if (b.kind === "proposals") {
+      if (!isAdmin && !canHours) return fail("You don't have permission to do that.", 403)
+      if (isAdmin) svc.proposals = svc.proposals.filter((p) => p.status === "pending") // the admin's clear deletes them
+      else for (const p of svc.proposals) if (p.proposedBy === me && p.status !== "pending") p.leadCleared = true // a lead's clear only hides them from the lead
+      return done()
+    }
+    if (!isAdmin) return fail("Admins only.", 403)
+    if (b.kind !== "hours" && b.kind !== "attendance") return fail("Bad request.")
+    clearReviewed(svc, b.kind)
+    return done()
+  }
+
   if (ATT_ACTIONS.has(action)) {
     if (!canAtt) return fail("You don't have permission to do that.", 403)
     // Nobody but an admin changes their own attendance.
@@ -374,6 +417,21 @@ export async function POST(request: Request) {
 
   // ----- admins only -----
   if (!isAdmin) return fail("Admins only.", 403)
+  if (action === "remove-semester-hours") {
+    const sheet = await readSheet(resolveSheetUrl(svc.sheetUrl), db.accounts) // sheet sessions in that semester are voided too
+    const err = apply(b, { ...ctx, sessions: sheet.connected ? sheet.sessions : [] })
+    return err ? fail(err) : done()
+  }
+  if (action === "set-att-alert") {
+    const below = Math.round(Number(b.below))
+    if (!Number.isFinite(below) || below < 1 || below > 100) return fail("Enter a percent from 1 to 100.")
+    svc.attSettings = { alertEnabled: b.enabled === true, alertBelow: below }
+    return done()
+  }
+  if (action === "dismiss-att-alert") {
+    for (const a of svc.attAlerts) if (b.id === "all" || a.id === b.id) a.dismissed = true
+    return done()
+  }
   if (action === "decide-proposal") {
     const p = svc.proposals.find((x) => x.id === b.id)
     if (!p) return fail("That hours edit request no longer exists.")

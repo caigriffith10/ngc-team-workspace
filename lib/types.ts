@@ -184,7 +184,7 @@ export const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.csv,.doc,.docx
 
 // ---------- Notifications ----------
 /** One line in a person's notifications: something changed on their account, hours or attendance. Never says who made the change. */
-export type Notice = { id: string; userId: string; at: string; text: string; read: boolean }
+export type Notice = { id: string; userId: string; at: string; text: string; read: boolean; kind?: "update" | "message" | "sheet" /* message = something the admin wrote, shown under Other; sheet = the admin's one "spreadsheet problem" notice */ }
 
 // ---------- Reports (problems and concerns) ----------
 export const REPORT_KINDS = [
@@ -255,11 +255,17 @@ export type HoursProposal = {
   reason: string // why the Senior Lead wants it
   details: { label: string; value: string }[] // what is being changed, written when it was sent so it stays readable
   proposedBy: string; proposedByName: string; createdAt: string
+  /** The Senior Lead cleared it from their own list. The admin still has it until the admin clears it. */
+  leadCleared?: boolean
   status: RequestStatus; adminNote: string; decidedAt: string | null; decidedByName: string
 }
+/** Admin-chosen alert: tell me when someone finishes a semester with attendance below a percent. */
+export type AttSettings = { alertEnabled: boolean; alertBelow: number }
+/** Someone whose attendance for a finished semester was below the chosen percent. Only made at the end of the semester. */
+export type AttAlert = { id: string; userId: string; semesterKey: string; semesterLabel: string; percent: number; below: number; at: string; dismissed: boolean }
 export type ServiceData = {
   sheetUrl: string // the link the admin pasted in Settings
-  cutoffs: Record<string, string> // YYYY-MM-DD -> "HH:MM": nobody earns hours after this time that day
+  cutoffTime: string // "HH:MM", or "" for none: one standing time that cuts off everyone's hours every day until an admin changes it (not a per-day history)
   entries: HoursEntry[]
   requests: HoursRequest[]
   notes: Record<string, string> // session key -> the volunteer's description of duties
@@ -267,8 +273,12 @@ export type ServiceData = {
   attOverrides: AttOverride[]
   attRequests: AttRequest[]
   proposals: HoursProposal[]
+  attSettings: AttSettings
+  attAlerts: AttAlert[]
+  /** Semesters already checked for low attendance (so each is checked once). */
+  attChecked: string[]
 }
-export const emptyService = (): ServiceData => ({ sheetUrl: "", cutoffs: {}, entries: [], requests: [], notes: {}, overrides: {}, attOverrides: [], attRequests: [], proposals: [] })
+export const emptyService = (): ServiceData => ({ sheetUrl: "", cutoffTime: "", entries: [], requests: [], notes: {}, overrides: {}, attOverrides: [], attRequests: [], proposals: [], attSettings: { alertEnabled: false, alertBelow: 75 }, attAlerts: [], attChecked: [] })
 
 export const PASS_PERCENT = 80
 export const uid = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6)

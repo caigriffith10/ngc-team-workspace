@@ -2,48 +2,11 @@
 
 // Draws one report onto a canvas (white page, black text, photos embedded) and saves it as a PDF or a PNG photo.
 // Drawn by hand instead of "screenshotting" the page, so it looks the same every time and needs no library.
-import { jpegPdf } from "./pdf"
+import { Block, CW, FONT, M, canvasesToPdf, download, paint, scratch, space, textBlocks, wrap } from "./canvasDoc"
 import { reportFacts, whenLabel } from "./reportView"
 import { ReportSummary, reportKindLabel } from "./types"
 
-const W = 1240, H = 1754, M = 80, CW = W - 2 * M // A4 at 150 dpi
-const FONT = "Arial, Helvetica, sans-serif"
-type Block = { h: number; keep?: boolean; draw: (c: CanvasRenderingContext2D, y: number) => void }
 export type LoadedImage = { name: string; bmp: ImageBitmap }
-
-const scratch = () => document.createElement("canvas").getContext("2d") as CanvasRenderingContext2D
-
-function wrap(c: CanvasRenderingContext2D, text: string, maxW: number): string[] {
-  const lines: string[] = []
-  for (const para of text.split(/\r?\n/)) {
-    let line = ""
-    for (const word of para.split(/\s+/).filter(Boolean)) {
-      // a single very long word (a URL) is broken by letter
-      let w = word
-      while (c.measureText(w).width > maxW) {
-        let cut = w.length - 1
-        while (cut > 1 && c.measureText(w.slice(0, cut)).width > maxW) cut--
-        if (line) { lines.push(line); line = "" }
-        lines.push(w.slice(0, cut)); w = w.slice(cut)
-      }
-      const test = line ? `${line} ${w}` : w
-      if (c.measureText(test).width > maxW && line) { lines.push(line); line = w } else line = test
-    }
-    lines.push(line)
-  }
-  return lines
-}
-
-/** Text as one block per line, so a page break never cuts through a line. */
-function textBlocks(text: string, size: number, color: string, weight = "normal", x = M, maxW = CW, lh = Math.round(size * 1.45)): Block[] {
-  const c = scratch()
-  c.font = `${weight} ${size}px ${FONT}`
-  return wrap(c, text, maxW).map((line) => ({
-    h: lh,
-    draw: (ctx, y) => { ctx.font = `${weight} ${size}px ${FONT}`; ctx.fillStyle = color; ctx.textBaseline = "top"; ctx.fillText(line, x, y + (lh - size) / 2) },
-  }))
-}
-const space = (h: number): Block => ({ h, draw: () => {} })
 
 function buildBlocks(r: ReportSummary, images: LoadedImage[]): Block[] {
   const blocks: Block[] = []
@@ -94,29 +57,6 @@ function buildBlocks(r: ReportSummary, images: LoadedImage[]): Block[] {
   return blocks
 }
 
-/** Lays the blocks onto pages (or one long page for a photo) and draws them. */
-function paint(blocks: Block[], paginate: boolean, saved: string): HTMLCanvasElement[] {
-  const pages: { b: Block; y: number }[][] = [[]]
-  let y = M
-  blocks.forEach((b, i) => {
-    const need = b.h + (b.keep && blocks[i + 1] ? blocks[i + 1].h : 0)
-    if (paginate && y + need > H - M - 20 && y > M) { pages.push([]); y = M }
-    pages[pages.length - 1].push({ b, y })
-    y += b.h
-  })
-  return pages.map((items, pi) => {
-    const canvas = document.createElement("canvas")
-    canvas.width = W
-    canvas.height = paginate ? H : Math.max(400, y + M)
-    const c = canvas.getContext("2d") as CanvasRenderingContext2D
-    c.fillStyle = "#ffffff"; c.fillRect(0, 0, canvas.width, canvas.height)
-    for (const { b, y: by } of items) b.draw(c, by)
-    c.font = `normal 20px ${FONT}`; c.fillStyle = "#9ca3af"; c.textBaseline = "top"
-    c.fillText(paginate ? `Saved ${saved}   ·   Page ${pi + 1} of ${pages.length}` : `Saved ${saved}`, M, canvas.height - 50)
-    return canvas
-  })
-}
-
 /** Fetches the report's photos (admin only route). createImageBitmap avoids the page's image CSP. */
 export async function loadReportImages(r: ReportSummary): Promise<LoadedImage[]> {
   const out: LoadedImage[] = []
@@ -129,25 +69,12 @@ export async function loadReportImages(r: ReportSummary): Promise<LoadedImage[]>
   return out
 }
 
-function download(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement("a")
-  a.href = url; a.download = filename
-  document.body.appendChild(a); a.click(); a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 10_000)
-}
 const baseName = (r: ReportSummary) => `Report - ${reportKindLabel(r.kind)} - ${r.incidentDate} - ${r.summary}`.replace(/[^\w\- ]+/g, "").replace(/\s+/g, " ").trim().slice(0, 90)
 
 export async function saveReportPdf(r: ReportSummary) {
   const images = await loadReportImages(r)
   const canvases = paint(buildBlocks(r, images), true, whenLabel(new Date().toISOString()))
-  const pages = canvases.map((cv) => {
-    const b64 = cv.toDataURL("image/jpeg", 0.92).split(",")[1]
-    const bin = atob(b64), jpeg = new Uint8Array(bin.length)
-    for (let i = 0; i < bin.length; i++) jpeg[i] = bin.charCodeAt(i)
-    return { jpeg, width: cv.width, height: cv.height }
-  })
-  download(new Blob([jpegPdf(pages) as BlobPart], { type: "application/pdf" }), baseName(r) + ".pdf")
+  download(canvasesToPdf(canvases), baseName(r) + ".pdf")
 }
 
 export async function saveReportPhoto(r: ReportSummary) {

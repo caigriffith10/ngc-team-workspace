@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
+import SendMessageModal from "@/components/SendMessageModal"
 import { api } from "@/lib/client"
 import { ABSENT_FORM_URL, SIGN_IN_URL, STUDENT_LINK_LABEL } from "@/lib/contact"
 import { courseStatus } from "@/lib/status"
@@ -25,6 +26,7 @@ export default function DashboardHome() {
   const [done, setDone] = useState<CompletionSummary[]>([])
   const [redos, setRedos] = useState<Redo[]>([])
   const [schedule, setSchedule] = useState<ScheduleDay[]>([])
+  const [messaging, setMessaging] = useState(false)
 
   useEffect(() => {
     ;(async () => {
@@ -55,13 +57,13 @@ export default function DashboardHome() {
 
   if (!me) return <main className="dash-main"><p className="muted">Loading...</p></main>
 
-  type L = { href: string; title: string; text: string; external?: boolean }
+  type L = { href: string; title: string; text: string; external?: boolean; action?: () => void }
   // Settings is always the last block.
   const blocks: L[] = [
     { href: "/dashboard/instructor-courses", title: "Instructor Courses", text: isAdmin ? "Build courses, review submissions" : "Your training and quizzes" },
     { href: "/dashboard/program-guides", title: "Program Guides", text: "Python, JavaScript, CSP, Scratch" },
     { href: "/dashboard/schedule", title: "Schedule", text: isAdmin ? "Build the class schedule" : "Every class day" },
-    ...(isAdmin ? [{ href: "/dashboard/accounts", title: "Accounts", text: "Logins and roles" }, { href: "/dashboard/roles", title: "Roles", text: "Make roles and set what they can do" }, { href: "/dashboard/reports", title: "Reports", text: "Problems and concerns people sent in" }] : []),
+    ...(isAdmin ? [{ href: "#message", title: "Message people", text: "Write to everyone, roles or people", action: () => setMessaging(true) }, { href: "/dashboard/accounts", title: "Accounts", text: "Logins and roles" }, { href: "/dashboard/roles", title: "Roles", text: "Make roles and set what they can do" }, { href: "/dashboard/reports", title: "Reports", text: "Problems and concerns people sent in" }] : []),
     { href: "/dashboard/service-hours", title: "Service Hours", text: isAdmin ? "Everyone's hours, requests, cutoffs" : "Your hours and missing-hour requests" },
     { href: "/dashboard/attendance-tracker", title: isAdmin ? "Attendance Tracker" : "My Attendance", text: isAdmin ? "Fix days, review change requests" : "Graph, percentages, change requests" },
     ...(me.permissions.includes("viewAttendance") ? [{ href: "/dashboard/attendance", title: "Instructor Attendance", text: "View all instructor attendances" }] : []),
@@ -138,11 +140,13 @@ export default function DashboardHome() {
       <div className="blocks3">
         {blocks.map((l) => {
           const inner = <><strong>{l.title}</strong><span className="muted">{l.text}</span><span className="arrow" aria-hidden="true">{l.external ? "↗" : "→"}</span></>
+          if (l.action) return <button key={l.href} type="button" className="block3" onClick={l.action}>{inner}</button>
           return l.external
             ? <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className="block3">{inner}</a>
             : <Link key={l.href} href={l.href} className="block3">{inner}</Link>
         })}
       </div>
+      {messaging && <SendMessageModal onClose={() => setMessaging(false)} />}
     </main>
   )
 }

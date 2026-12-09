@@ -827,3 +827,23 @@ h1, h2, h3 { letter-spacing: -.01em; }
 @media (max-width: 640px) {
   .link-btn { padding: .6rem .55rem; margin-left: .15rem; font-size: .9rem; } /* Show / Edit / Delete links: big enough to tap */
 }
+
+/* ---------- Service hours by semester ---------- */
+.sem-list { display: flex; flex-direction: column; gap: .75rem; }
+.sem { overflow: hidden; }
+.sem-head { display: flex; align-items: center; gap: .75rem; width: 100%; padding: .9rem 1.1rem; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.sem-head:hover { background: var(--surface-2); }
+.sem-chev { width: 1rem; color: var(--muted); }
+.sem-name { display: flex; align-items: center; gap: .6rem; font-weight: 700; font-size: 1.05rem; flex: 1; min-width: 0; }
+.sem-total { white-space: nowrap; }
+.sem .table-wrap { border-top: 1px solid var(--border); }
+@media (max-width: 640px) { .sem-count { display: none; } .sem-head { padding: .8rem .9rem; } }
+a.notif-item { text-decoration: none; box-sizing: border-box; }
+.notif-from { display: block; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: .15rem; }
+.notif-send { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--border); padding: .8rem 1rem; font: inherit; font-weight: 700; font-size: .9rem; color: var(--link); cursor: pointer; }
+.notif-send:hover { background: var(--surface-2); }
+.sem-actions { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; padding: .6rem 1rem; border-bottom: 1px solid var(--border); font-size: .88rem; }
+button.block3 { font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; }
+.notif-label-row { display: flex; justify-content: space-between; align-items: center; }
+.notif-label-row button { background: none; border: 0; color: var(--link); font: inherit; font-size: .75rem; font-weight: 600; text-transform: none; letter-spacing: 0; cursor: pointer; padding: .1rem .25rem; }
+.notif-label-row button:hover { text-decoration: underline; }

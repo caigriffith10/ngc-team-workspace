@@ -126,6 +126,8 @@ function migrate(db: any): any {
     if (r.status === undefined) { r.status = r.reviewed ? "dismissed" : "new"; r.statusAt = r.reviewedAt ?? null; r.statusByName = r.reviewedByName ?? ""; delete r.reviewed; delete r.reviewedAt; delete r.reviewedByName } }
   if ("service" in db) {
     db.service = { ...emptyService(), ...(db.service ?? {}) }
+    db.service.attSettings = { ...emptyService().attSettings, ...(db.service.attSettings ?? {}) }
+    delete (db.service as any).cutoffs // per-day cutoffs were replaced by one standing cutoff time
     for (const p of db.service.proposals) { p.reason ??= ""; p.details ??= []; p.userName ??= "" }
     db.service.proposals = db.service.proposals.filter((p: any) => p.kind !== "attendance") // attendance custom days were removed
     for (const p of db.service.proposals as any[]) delete p.kind
