@@ -29,7 +29,7 @@ export default function LearnerCourses() {
       {sorted.map((c) => {
         const redo = redos.find((r) => r.courseId === c.id)
         const status = courseStatus(done, c.id, !!redo)
-        const label = status === "redo" ? "Redo" : status === "todo" ? "Start" : status === "notpassed" ? "Try again" : "Review"
+        const label = status === "redo" ? "Redo" : status === "todo" ? "Start" : status === "notpassed" || status === "denied" ? "Try again" : "Review"
         return (
           <div key={c.id} className={`panel course-row${c.required ? " required" : ""}`}>
             <div className="info">
@@ -43,7 +43,8 @@ export default function LearnerCourses() {
               </div>
               {c.description && <p>{c.description}</p>}
               {redo?.note && <p>Note from admin: {redo.note}</p>}
-              {status === "awaiting" && <p>You finished this one. An admin will confirm it soon.</p>}
+              {status === "awaiting" && <p>You finished this one. It is pending approval.</p>}
+              {status === "denied" && <p>This submission was denied. Please redo the course.</p>}
             </div>
             <div className="actions">
               <Link href={`/dashboard/courses/${c.id}`} className="btn btn-green btn-sm">{label}</Link>

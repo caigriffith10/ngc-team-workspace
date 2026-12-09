@@ -118,6 +118,9 @@ function migrate(db: any): any {
     x.files ??= []
     x.confirmedAt ??= null
     x.confirmedBy ??= null
+    x.deniedAt ??= null
+    x.deniedBy ??= null
+    x.denyNote ??= ""
   }
   for (const r of (db.reports ?? []) as any[]) { r.incidentTime ??= ""; r.device ??= ""; r.frequency ??= ""; r.ngcRelated ??= false
     if (r.status === undefined) { r.status = r.reviewed ? "dismissed" : "new"; r.statusAt = r.reviewedAt ?? null; r.statusByName = r.reviewedByName ?? ""; delete r.reviewed; delete r.reviewedAt; delete r.reviewedByName } }

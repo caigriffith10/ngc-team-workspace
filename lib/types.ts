@@ -117,10 +117,14 @@ export type Completion = {
   /** A passed attempt counts as "awaiting confirmation" until an admin confirms it. */
   confirmedAt: string | null
   confirmedBy: string | null
+  /** An admin denied a passed attempt: it does not count, and the learner is asked to redo the course. */
+  deniedAt: string | null
+  deniedBy: string | null
+  denyNote: string
 }
 
 /** The lightweight version sent in lists (no answers, text or file contents). */
-export type CompletionSummary = Pick<Completion, "id" | "userId" | "courseId" | "completedAt" | "score" | "total" | "passed" | "timeSpentSec" | "confirmedAt"> & {
+export type CompletionSummary = Pick<Completion, "id" | "userId" | "courseId" | "completedAt" | "score" | "total" | "passed" | "timeSpentSec" | "confirmedAt" | "deniedAt"> & {
   fileCount: number
   responseCount: number
 }

@@ -48,7 +48,7 @@ export default function DashboardHome() {
     const rows = courses.map((c) => ({ ...c, status: courseStatus(done, c.id, redoIds.has(c.id)) }))
     const completed = rows.filter((r) => r.status === "completed").length
     const awaiting = rows.filter((r) => r.status === "awaiting").length
-    const todo = rows.filter((r) => r.status === "todo" || r.status === "notpassed" || r.status === "redo").sort((a, b) => Number(!!b.required) - Number(!!a.required))
+    const todo = rows.filter((r) => r.status === "todo" || r.status === "notpassed" || r.status === "denied" || r.status === "redo").sort((a, b) => Number(!!b.required) - Number(!!a.required))
     return { total: rows.length, completed, awaiting, next: todo[0] }
   }, [courses, done, redos])
   const pct = my.total ? Math.round((my.completed / my.total) * 100) : 0

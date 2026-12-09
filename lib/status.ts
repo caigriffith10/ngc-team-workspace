@@ -1,29 +1,31 @@
 // Shared by the browser and the server. No Node imports here.
 import { Completion, Course } from "./types"
 
-export type CourseStatus = "todo" | "notpassed" | "awaiting" | "completed" | "redo"
+export type CourseStatus = "todo" | "notpassed" | "awaiting" | "denied" | "completed" | "redo"
 
 /**
  * One status per person per course:
  *  redo       an admin asked them to take it again
- *  completed  passed, and an admin confirmed it
- *  awaiting   passed, waiting for an admin to confirm
+ *  completed  passed, and an admin approved it
+ *  awaiting   passed, pending approval
+ *  denied     passed, but an admin denied it (needs a redo)
  *  notpassed  tried, but hasn't passed yet
  *  todo       hasn't started
  */
-export function courseStatus(list: Pick<Completion, "courseId" | "passed" | "confirmedAt" | "completedAt">[], courseId: string, redo: boolean): CourseStatus {
+export function courseStatus(list: (Pick<Completion, "courseId" | "passed" | "confirmedAt" | "completedAt"> & { deniedAt?: string | null })[], courseId: string, redo: boolean): CourseStatus {
   if (redo) return "redo"
   const mine = list.filter((c) => c.courseId === courseId)
   if (mine.length === 0) return "todo"
   const passed = mine.filter((c) => c.passed).sort((a, b) => b.completedAt.localeCompare(a.completedAt))
   if (passed.length === 0) return "notpassed"
-  return passed[0].confirmedAt ? "completed" : "awaiting"
+  return passed[0].confirmedAt ? "completed" : passed[0].deniedAt ? "denied" : "awaiting"
 }
 
 export const STATUS_LABEL: Record<CourseStatus, string> = {
   todo: "Not started",
   notpassed: "Not passed yet",
-  awaiting: "Awaiting confirmation",
+  awaiting: "Pending approval",
+  denied: "Denied: redo needed",
   completed: "Completed",
   redo: "Redo requested",
 }
@@ -31,6 +33,7 @@ export const STATUS_TONE: Record<CourseStatus, string> = {
   todo: "gray",
   notpassed: "red",
   awaiting: "amber",
+  denied: "red",
   completed: "green",
   redo: "orange",
 }

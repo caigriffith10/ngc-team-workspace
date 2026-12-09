@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { readPayload } from "@/lib/auth"
 import { readDB, writeDB } from "@/lib/db"
+import { notify } from "@/lib/notify"
 import { fail, guard } from "@/lib/session"
 import { isVisibleTo } from "@/lib/status"
 import { Completion, PASS_PERCENT, SubmittedFile, uid } from "@/lib/types"
@@ -85,9 +86,10 @@ export async function POST(request: Request, { params }: Ctx) {
     if (passed) db.redos = db.redos.filter((r) => !(r.userId === g.user.id && r.courseId === id))
     const rec: Completion = {
       id: uid(), userId: g.user.id, courseId: id, completedAt: new Date().toISOString(), score, total, passed,
-      timeSpentSec, answers: savedAnswers, responses: savedResponses, files, confirmedAt: null, confirmedBy: null,
+      timeSpentSec, answers: savedAnswers, responses: savedResponses, files, confirmedAt: null, confirmedBy: null, deniedAt: null, deniedBy: null, denyNote: "",
     }
     db.completions.push(rec)
+    if (passed) notify(db.notifications, g.user.id, `Your submission for "${course.title}" was received and is pending approval.`)
     await writeDB(db)
   }
   // The answer key and the learner's own picks go back so they can see what they got wrong.

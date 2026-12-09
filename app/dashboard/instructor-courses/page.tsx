@@ -16,7 +16,7 @@ export default function InstructorCourses() {
   const [awaiting, setAwaiting] = useState(0)
 
   const countAwaiting = useCallback(() =>
-    api<CompletionSummary[]>("/api/completions").then((c) => setAwaiting(c.filter((x) => x.passed && !x.confirmedAt).length)).catch(() => {}), [])
+    api<CompletionSummary[]>("/api/completions").then((c) => setAwaiting(c.filter((x) => x.passed && !x.confirmedAt && !x.deniedAt).length)).catch(() => {}), [])
 
   useEffect(() => {
     api<PublicAccount>("/api/me").then((m) => { setMe(m); if (m.role === "Admin") void countAwaiting() }).catch(() => {})

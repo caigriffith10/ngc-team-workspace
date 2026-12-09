@@ -5,7 +5,7 @@ import { Completion, CompletionSummary } from "@/lib/types"
 
 const summarize = (c: Completion): CompletionSummary => ({
   id: c.id, userId: c.userId, courseId: c.courseId, completedAt: c.completedAt, score: c.score, total: c.total,
-  passed: c.passed, timeSpentSec: c.timeSpentSec, confirmedAt: c.confirmedAt,
+  passed: c.passed, timeSpentSec: c.timeSpentSec, confirmedAt: c.confirmedAt, deniedAt: c.deniedAt ?? null,
   fileCount: c.files.length, responseCount: Object.keys(c.responses).length,
 })
 

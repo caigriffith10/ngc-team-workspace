@@ -33,15 +33,24 @@ export async function PATCH(request: Request, { params }: Ctx) {
   const db = await readDB("completions", "courses", "notifications")
   const c = db.completions.find((x) => x.id === id)
   if (!c) return fail("Submission not found.", 404)
+  const title = db.courses.find((x) => x.id === c.courseId)?.title ?? "a course"
   if (b.action === "confirm") {
-    if (!c.passed) return fail("That attempt did not pass, so there's nothing to confirm.")
+    if (!c.passed) return fail("That attempt did not pass, so there's nothing to approve.")
     c.confirmedAt = new Date().toISOString()
     c.confirmedBy = g.user.id
-    notify(db.notifications, c.userId, `Your completion of "${db.courses.find((x) => x.id === c.courseId)?.title ?? "a course"}" was confirmed.`)
+    c.deniedAt = null; c.deniedBy = null; c.denyNote = ""
+    notify(db.notifications, c.userId, `Your submission for "${title}" was approved.`)
+  } else if (b.action === "deny") {
+    if (!c.passed) return fail("That attempt did not pass, so there's nothing to deny.")
+    const note = typeof b.note === "string" ? b.note.trim().slice(0, 300) : ""
+    c.confirmedAt = null; c.confirmedBy = null
+    c.deniedAt = new Date().toISOString(); c.deniedBy = g.user.id; c.denyNote = note
+    notify(db.notifications, c.userId, `Your submission for "${title}" was denied. Please redo the course.${note ? ` Note: ${note}` : ""}`)
   } else if (b.action === "unconfirm") {
     c.confirmedAt = null
     c.confirmedBy = null
-    notify(db.notifications, c.userId, `The confirmation of your "${db.courses.find((x) => x.id === c.courseId)?.title ?? "course"}" completion was taken back.`)
+    c.deniedAt = null; c.deniedBy = null; c.denyNote = ""
+    notify(db.notifications, c.userId, `The approval of your "${title}" submission was taken back. It is pending approval again.`)
   } else return fail("Bad action.")
   await writeDB(db)
   return NextResponse.json({ ok: true, confirmedAt: c.confirmedAt })

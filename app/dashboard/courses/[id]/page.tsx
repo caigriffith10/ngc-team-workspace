@@ -82,7 +82,7 @@ export default function CoursePlayer() {
               {result.passed ? (
                 <>
                   <h2 style={{ margin: 0 }}>{isAdmin ? "Course complete (preview)" : "Submitted!"}</h2>
-                  {!isAdmin && <span className="pill amber">Awaiting confirmation</span>}
+                  {!isAdmin && <span className="pill amber">Pending approval</span>}
                   {!isAdmin && <p className="muted" style={{ margin: 0 }}>An admin will review your work and confirm your completion.</p>}
                 </>
               ) : (
