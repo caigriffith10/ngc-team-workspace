@@ -29,3 +29,26 @@ export async function readPickedFile(file: File): Promise<PickedFile> {
   })
   return { name: file.name, mime, size: file.size, data: `data:${mime};base64,${raw.slice(raw.indexOf(",") + 1)}` }
 }
+
+/** Phone photos are huge. Shrinks big JPEG/PNG/WebP images (max 1600 px, JPEG) so several fit in one report. Other files are read as they are. */
+export async function readReportFile(file: File): Promise<PickedFile> {
+  const isShrinkable = /^image\/(jpeg|png|webp)$/.test(file.type) && file.size > 400_000
+  if (isShrinkable) {
+    try {
+      const bmp = await createImageBitmap(file)
+      const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height))
+      const canvas = document.createElement("canvas")
+      canvas.width = Math.round(bmp.width * scale)
+      canvas.height = Math.round(bmp.height * scale)
+      const ctx = canvas.getContext("2d")
+      if (ctx) {
+        ctx.fillStyle = "#fff" // PNG transparency becomes white instead of black
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+        const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.8))
+        if (blob && blob.size < file.size) return readPickedFile(new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }))
+      }
+    } catch { /* couldn't shrink it: fall through and try it as it is */ }
+  }
+  return readPickedFile(file)
+}

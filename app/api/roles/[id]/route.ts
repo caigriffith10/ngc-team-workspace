@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { readDB, writeDB } from "@/lib/db"
+import { notify } from "@/lib/notify"
 import { badRoleName, cleanPermissions, cleanRoleName } from "@/lib/roles"
 import { fail, guard } from "@/lib/session"
 
@@ -19,13 +20,19 @@ export async function PATCH(request: Request, { params }: Ctx) {
     const bad = badRoleName(name, db.customRoles, id)
     if (bad) return fail(bad)
     if (name !== role.name) {
-      for (const a of db.accounts) if (a.role === role.name) a.role = name
+      for (const a of db.accounts) if (a.role === role.name) { a.role = name; if (a.seenRole === role.name) a.seenRole = name; notify(db.notifications, a.id, `Your role "${role.name}" was renamed by admin to "${name}".`) } // a rename is not a new role
       for (const c of db.courses) c.roles = c.roles.map((r) => (r === role.name ? name : r))
       for (const x of db.guides) x.roles = x.roles.map((r) => (r === role.name ? name : r))
       role.name = name
     }
   }
-  if (b.permissions !== undefined) role.permissions = cleanPermissions(b.permissions)
+  if (b.permissions !== undefined) {
+    const next = cleanPermissions(b.permissions)
+    if (JSON.stringify([...next].sort()) !== JSON.stringify([...role.permissions].sort())) {
+      for (const a of db.accounts) if (a.role === role.name) notify(db.notifications, a.id, `What your role (${role.name}) can do was changed by admin. Tap the (i) button at the top to see what you can do now.`)
+    }
+    role.permissions = next
+  }
   await writeDB(db)
   return NextResponse.json(role)
 }

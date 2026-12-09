@@ -5,6 +5,7 @@ import { useState } from "react"
 import { markdownToHtml } from "@/lib/sanitize"
 import { Question, ScheduleDay, uid } from "@/lib/types"
 import { ParsedLesson, parseLessonImport, parseQuizImport, parseScheduleImport } from "@/lib/validate"
+import Portal from "@/components/Portal"
 
 type Lesson = ParsedLesson
 
@@ -58,7 +59,7 @@ export default function ImportModal({ kind, onClose, onLesson, onQuestions, onTe
   }
 
   return (
-    <div className="modal-back" onClick={onClose}>
+    <Portal><div className="modal-back" onClick={onClose}>
       <div className="modal" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="import-title" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <h2 id="import-title">{kind === "lesson" ? "Import a lesson from Claude" : kind === "schedule" ? "Import a schedule from Claude" : "Import a quiz from Claude"}</h2>
         <ol>
@@ -83,6 +84,6 @@ export default function ImportModal({ kind, onClose, onLesson, onQuestions, onTe
           <button className="btn btn-green" disabled={!text.trim()} onClick={run}>{kind === "lesson" ? "Import lesson" : kind === "schedule" ? "Import days" : "Import questions"}</button>
         </div>
       </div>
-    </div>
+    </div></Portal>
   )
 }

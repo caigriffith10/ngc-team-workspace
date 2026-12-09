@@ -7,6 +7,7 @@ import { StatusPill } from "@/components/StatusPill"
 import { api, send } from "@/lib/client"
 import { courseStatus } from "@/lib/status"
 import { CompletionSummary, Redo } from "@/lib/types"
+import Portal from "@/components/Portal"
 
 type CourseSummary = { id: string; title: string; published: boolean; roles: string[]; assignedTo: string[] }
 
@@ -37,7 +38,7 @@ export default function PersonCoursesModal({ person, onClose, onChanged }: { per
   }
 
   return (
-    <div className="modal-back" onClick={onClose}>
+    <Portal><div className="modal-back" onClick={onClose}>
       <div className="modal" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="pc-title" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <h2 id="pc-title">{person.name}: courses</h2>
         <p className="muted" style={{ margin: 0 }}><strong>Assign</strong> a course to just this person, or mark it <strong>Redo</strong> to ask them to take it again. A Redo is only a label: nothing is removed, and it clears when they pass the course again.</p>
@@ -81,6 +82,6 @@ export default function PersonCoursesModal({ person, onClose, onChanged }: { per
         <div className="modal-actions"><button className="btn btn-outline" onClick={onClose}>Close</button></div>
       </div>
       {viewing && <div onClick={(e) => e.stopPropagation()}><SubmissionModal id={viewing} onClose={() => { setViewing(null); void load() }} /></div>}
-    </div>
+    </div></Portal>
   )
 }

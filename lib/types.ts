@@ -8,6 +8,8 @@ export type Role = string
 export const PERMISSIONS = [
   { id: "editGuides", label: "Write and edit Program Guides", hint: "Create, edit and delete guides, and see every guide." },
   { id: "viewAttendance", label: "See Instructor Attendance", hint: "Open the instructor attendance sheet and see everyone's accounts." },
+  { id: "manageAttendance", label: "Manage attendance", hint: "Add or remove days people were present or absent, and answer attendance change requests. Takes effect right away." },
+  { id: "manageHours", label: "Propose service hour changes", hint: "Change or review service hours. Every change goes to an admin for approval before volunteers see it." },
 ] as const
 export type Permission = (typeof PERMISSIONS)[number]["id"]
 
@@ -15,7 +17,7 @@ export type Permission = (typeof PERMISSIONS)[number]["id"]
 export type RoleDef = { id: string; name: string; permissions: Permission[] }
 
 /** Permissions of the built-in roles. Admin gets everything; the others get nothing extra. */
-const BUILT_IN_PERMISSIONS: Record<string, Permission[]> = { "Senior Lead": ["editGuides", "viewAttendance"] }
+const BUILT_IN_PERMISSIONS: Record<string, Permission[]> = { "Senior Lead": ["editGuides", "viewAttendance", "manageAttendance", "manageHours"] }
 export const permissionsOfBuiltIn = (role: string): Permission[] =>
   role === "Admin" ? PERMISSIONS.map((p) => p.id) : BUILT_IN_PERMISSIONS[role] ?? []
 
@@ -54,6 +56,10 @@ export type Account = {
   password: string // encrypted at rest, see lib/crypto.ts (admins can view it)
   /** This person's saved light/dark choice. Missing = match the device (light or dark, following it live). */
   theme?: "light" | "dark"
+  /** The role this person last saw the "your role" welcome for. When it differs from `role` (new account, or moved to another role) the welcome shows again on their next visit. */
+  seenRole?: string
+  /** Account lockdown (admin accounts): while true nothing works until the recovery code is entered. */
+  locked?: boolean
   /** Bumped when an admin changes this account's password; sessions made before that stop working. */
   sv?: number
   createdAt: string
@@ -171,6 +177,94 @@ export const ALLOWED_MIMES: Record<string, string> = {
 }
 export const MAX_FILE_BYTES = 3_000_000
 export const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.csv,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.zip"
+
+// ---------- Notifications ----------
+/** One line in a person's notifications: something changed on their account, hours or attendance. Never says who made the change. */
+export type Notice = { id: string; userId: string; at: string; text: string; read: boolean }
+
+// ---------- Reports (problems and concerns) ----------
+export const REPORT_KINDS = [
+  { id: "app", label: "App issue" },
+  { id: "student", label: "Student issue" },
+  { id: "instructor", label: "Instructor concern" },
+  { id: "other", label: "Other" },
+] as const
+export type ReportKind = (typeof REPORT_KINDS)[number]["id"]
+export const reportKindLabel = (k: string) => REPORT_KINDS.find((x) => x.id === k)?.label ?? "Other"
+export type ReportFile = { id: string; name: string; mime: string; size: number; data: string }
+export const REPORT_STATUSES = ["new", "important", "dismissed"] as const
+export type ReportStatus = (typeof REPORT_STATUSES)[number]
+/** A problem or concern someone sent in. Only admins can ever read these; the sender gets no copy and no way to look it up. */
+export type Report = {
+  id: string; kind: ReportKind; createdAt: string
+  reporterId: string; reporterName: string; reporterUsername: string; reporterRole: string; reporterEmail: string
+  urgency: "normal" | "urgent"
+  summary: string; incidentDate: string; incidentTime: string /* "HH:MM", Georgia time */; where: string; involved: string; description: string; witnesses: string; actionsTaken: string
+  /** App issues only: the device/browser, and how often it happens. */
+  device: string; frequency: string
+  /** Instructor concerns and Other: the sender confirmed it is about NextGen Coders and not an outside matter. */
+  ngcRelated: boolean
+  files: ReportFile[]
+  /** "new" = nobody has looked yet (counts in the bell bubble); an admin then moves it to "important" or "dismissed". */
+  status: ReportStatus; statusAt: string | null; statusByName: string
+}
+/** The list version (no file contents). Files are fetched one at a time. */
+export type ReportSummary = Omit<Report, "files"> & { files: Omit<ReportFile, "data">[] }
+export const REPORT_FREQUENCIES = ["Every time", "Sometimes", "Only once", "Not sure", "Other"] as const
+export const MAX_REPORT_FILES = 5
+export const MAX_REPORT_BYTES = 3_000_000 // all attachments together (must stay under the ~4.5 MB request limit once encoded)
+
+// ---------- Service hours & attendance tracker ----------
+export type AttStatus = "present" | "absent"
+
+/** One sign-in/sign-out row read from the spreadsheet. userId is null when no account matches the name/email. */
+export type SheetSession = { key: string; userId: string | null; name: string; date: string; signIn: string; signOut: string }
+/** One attendance mark read from the spreadsheet. */
+export type SheetAtt = { userId: string | null; name: string; date: string; status: AttStatus }
+
+/** Admin-made change to someone's hours (+ adds, - subtracts). Spreadsheet rows are never edited. */
+export type HoursEntry = {
+  id: string; userId: string; date: string; minutes: number; note: string; byName: string; createdAt: string
+  /** Shown to the volunteer as "Admin Description". Set on custom days. */
+  adminDesc?: string
+  /** True when it came from "Add custom day" (hours given to everyone / some roles / some people for a reason). */
+  customDay?: boolean
+}
+export type RequestStatus = "pending" | "approved" | "denied"
+/** "I forgot to sign in" request. Counts toward hours only once approved (approvedMinutes may differ from what was asked). */
+export type HoursRequest = {
+  id: string; userId: string; date: string; startTime: string; endTime: string; minutes: number; desc: string
+  status: RequestStatus; approvedMinutes: number | null; adminNote: string; createdAt: string; decidedAt: string | null; decidedByName: string
+}
+/** Admin override of one spreadsheet session: set its minutes, or void it. */
+export type SessionOverride = { minutes: number | null; void: boolean; byName: string; at: string }
+/** Admin decision for one person on one day. "none" removes the day from their record. */
+export type AttOverride = { userId: string; date: string; status: AttStatus | "none"; byName: string; at: string }
+export type AttRequest = {
+  id: string; userId: string; date: string; wanted: "present" | "absent"; reason: string
+  status: RequestStatus; adminNote: string; createdAt: string; decidedAt: string | null; decidedByName: string
+}
+/** A Senior Lead hours edit request: a service-hour change a Senior Lead (manageHours) wants made. Nothing happens until an admin approves it. */
+export type HoursProposal = {
+  id: string; action: string; payload: Record<string, unknown>; summary: string
+  userId: string | null; userName: string // the volunteer being edited (null / "" for a cutoff, which affects everyone)
+  reason: string // why the Senior Lead wants it
+  details: { label: string; value: string }[] // what is being changed, written when it was sent so it stays readable
+  proposedBy: string; proposedByName: string; createdAt: string
+  status: RequestStatus; adminNote: string; decidedAt: string | null; decidedByName: string
+}
+export type ServiceData = {
+  sheetUrl: string // the link the admin pasted in Settings
+  cutoffs: Record<string, string> // YYYY-MM-DD -> "HH:MM": nobody earns hours after this time that day
+  entries: HoursEntry[]
+  requests: HoursRequest[]
+  notes: Record<string, string> // session key -> the volunteer's description of duties
+  overrides: Record<string, SessionOverride>
+  attOverrides: AttOverride[]
+  attRequests: AttRequest[]
+  proposals: HoursProposal[]
+}
+export const emptyService = (): ServiceData => ({ sheetUrl: "", cutoffs: {}, entries: [], requests: [], notes: {}, overrides: {}, attOverrides: [], attRequests: [], proposals: [] })
 
 export const PASS_PERCENT = 80
 export const uid = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6)

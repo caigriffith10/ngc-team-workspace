@@ -1,7 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { encryptPassword } from "./crypto"
-import { Account, Completion, Course, Guide, Redo, RoleDef, ScheduleDay, uid } from "./types"
+import { Account, Completion, Course, Guide, Notice, Redo, Report, RoleDef, ScheduleDay, ServiceData, emptyService, uid } from "./types"
 
 /*
  * Storage. Two modes, same data shape:
@@ -10,7 +10,7 @@ import { Account, Completion, Course, Guide, Redo, RoleDef, ScheduleDay, uid } f
  * Only this file knows which one is in use.
  *
  * readDB("accounts", "guides") loads just those parts (faster, and avoids pulling every uploaded file);
- * await readDB() loads everything. await writeDB(db) saves only the parts that changed since they were read.
+ * await readDB() loads everything except the (large) reports. await writeDB(db) saves only the parts that changed since they were read.
  */
 export type DB = {
   accounts: Account[]
@@ -23,6 +23,12 @@ export type DB = {
   customRoles: RoleDef[]
   /** Failed-login counters (see app/api/login). Keys look like ip:1.2.3.4 or user:name. */
   throttle: Record<string, { count: number; resetAt: number }>
+  /** Service hours + attendance tracker: sheet link, cutoffs, requests, admin changes (see ServiceData). */
+  service: ServiceData
+  /** Problems and concerns people sent in. Admin-only. */
+  reports: Report[]
+  /** "Something changed for you" lines shown in the notifications dropdown. */
+  notifications: Notice[]
 }
 
 function seed(): DB {
@@ -70,6 +76,9 @@ function seed(): DB {
     schedule: [],
     customRoles: [],
     throttle: {},
+    service: emptyService(),
+    reports: [],
+    notifications: [],
   }
 }
 
@@ -110,10 +119,20 @@ function migrate(db: any): any {
     x.confirmedAt ??= null
     x.confirmedBy ??= null
   }
+  for (const r of (db.reports ?? []) as any[]) { r.incidentTime ??= ""; r.device ??= ""; r.frequency ??= ""; r.ngcRelated ??= false
+    if (r.status === undefined) { r.status = r.reviewed ? "dismissed" : "new"; r.statusAt = r.reviewedAt ?? null; r.statusByName = r.reviewedByName ?? ""; delete r.reviewed; delete r.reviewedAt; delete r.reviewedByName } }
+  if ("service" in db) {
+    db.service = { ...emptyService(), ...(db.service ?? {}) }
+    for (const p of db.service.proposals) { p.reason ??= ""; p.details ??= []; p.userName ??= "" }
+    db.service.proposals = db.service.proposals.filter((p: any) => p.kind !== "attendance") // attendance custom days were removed
+    for (const p of db.service.proposals as any[]) delete p.kind
+    for (const o of db.service.attOverrides as any[]) delete o.title
+    for (const o of db.service.attOverrides) if (o.status === "excused") o.status = "absent" // the Excused option was removed
+  }
   return db
 }
 
-const KEYS = ["accounts", "courses", "completions", "attendance", "redos", "guides", "schedule", "customRoles", "throttle"] as const satisfies readonly (keyof DB)[]
+const KEYS = ["accounts", "courses", "completions", "attendance", "redos", "guides", "schedule", "customRoles", "throttle", "service", "reports", "notifications"] as const satisfies readonly (keyof DB)[]
 type Key = (typeof KEYS)[number]
 
 /** What each loaded object looked like when it was read, so writeDB can save only what changed. */
@@ -175,10 +194,11 @@ function fileWrite(db: unknown) {
 export function readDB(): Promise<DB>
 export function readDB<K extends Key>(...keys: K[]): Promise<Pick<DB, K>>
 export async function readDB(...keys: Key[]): Promise<any> {
-  const want: readonly Key[] = keys.length ? keys : KEYS
+  // A bare readDB() loads everything except reports (they carry photos and are admin-only): ask for them with readDB("reports").
+  const want: readonly Key[] = keys.length ? keys : KEYS.filter((k) => k !== "reports")
   const raw = databaseUrl() || querier ? await pgRead(want) : fileRead()
   const db: Record<string, unknown> = {}
-  for (const k of want) db[k] = raw[k] ?? (k === "throttle" ? {} : [])
+  for (const k of want) db[k] = raw[k] ?? (k === "throttle" ? {} : k === "service" ? emptyService() : [])
   migrate(db)
   loaded.set(db, Object.fromEntries(want.map((k) => [k, JSON.stringify(db[k])])))
   return db

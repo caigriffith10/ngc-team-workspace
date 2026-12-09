@@ -11,7 +11,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
  * focus moves into it when it opens and goes back to what was focused before when it closes.
  * Put the returned ref on the element that has role="dialog".
  */
-export function useModal<T extends HTMLElement>(onClose: () => void) {
+export function useModal<T extends HTMLElement>(onClose: () => void, initialFocus: "first" | "dialog" = "first") {
   const ref = useRef<T>(null)
   const close = useRef(onClose)
   close.current = onClose
@@ -22,7 +22,8 @@ export function useModal<T extends HTMLElement>(onClose: () => void) {
     const before = document.activeElement as HTMLElement | null
     const root = ref.current
     const items = () => (root ? [...root.querySelectorAll<HTMLElement>(FOCUSABLE)] : [])
-    ;(items()[0] ?? root)?.focus()
+    // "dialog" keeps focus on the pop-up itself, so no field or button lights up the moment it opens (Tab still moves into it).
+    ;(initialFocus === "dialog" ? root : items()[0] ?? root)?.focus()
 
     function onKey(e: KeyboardEvent) {
       if (open[open.length - 1] !== me) return

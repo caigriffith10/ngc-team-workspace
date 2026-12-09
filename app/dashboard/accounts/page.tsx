@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import RecoveryGate from "@/components/RecoveryGate"
 import { api, send } from "@/lib/client"
 import { useRoles } from "@/lib/useRoles"
 import { PublicAccount } from "@/lib/types"
@@ -12,7 +13,7 @@ function suggestPassword(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => chars[b % chars.length]).join("")
 }
 
-const blank = { name: "", username: "", email: "", role: "Volunteer", password: "" }
+const blank = { name: "", username: "", email: "", role: "Volunteer", password: "", recoveryCode: "" }
 
 export default function AccountsPage() {
   const [rows, setRows] = useState<Row[]>([])
@@ -22,6 +23,8 @@ export default function AccountsPage() {
   const [busy, setBusy] = useState(false)
   const [shown, setShown] = useState<Set<string>>(new Set())
   const [meId, setMeId] = useState("")
+  const [gate, setGate] = useState<Row | null>(null) // an admin account waiting for its recovery code before it can be edited
+  const [gated, setGated] = useState(false) // the code was accepted for the edit that is open
   const roles = useRoles()
 
   const load = () => api<Row[]>("/api/accounts").then(setRows).catch((e) => setError(e.message))
@@ -38,6 +41,7 @@ export default function AccountsPage() {
       else await api("/api/accounts", send("POST", form))
       setForm(blank)
       setEditing(null)
+      setGated(false)
       await load()
     } catch (err) {
       setError((err as Error).message)
@@ -46,11 +50,14 @@ export default function AccountsPage() {
     }
   }
 
-  function startEdit(r: Row) {
+  function openForm(r: Row, code: string) {
     setEditing(r.id)
-    setForm({ name: r.name, username: r.username, email: r.email, role: r.role, password: r.password })
+    setGated(!!code)
+    setForm({ name: r.name, username: r.username, email: r.email, role: r.role, password: r.password, recoveryCode: code })
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
+  // Editing an admin account asks for the recovery code first (a pop-up); everyone else opens straight away.
+  function startEdit(r: Row) { if (r.role === "Admin") setGate(r); else openForm(r, "") }
 
   async function remove(r: Row) {
     if (!confirm(`Delete ${r.name} (${r.username})? Their course records are removed too.`)) return
@@ -75,7 +82,7 @@ export default function AccountsPage() {
         <div className="field">
           <label htmlFor="r">Role</label>
           <select id="r" className="input" value={form.role} onChange={set("role")} disabled={editing === meId}>
-            {roles.all.map((r) => <option key={r}>{r}</option>)}
+            {(form.role === "Admin" ? roles.all : roles.assignable).map((r) => <option key={r}>{r}</option>)} {/* nobody else can be made an admin */}
           </select>
         </div>
         <div className="field">
@@ -84,7 +91,8 @@ export default function AccountsPage() {
         </div>
         <button type="button" className="btn btn-outline btn-inline" onClick={() => setForm({ ...form, password: suggestPassword() })}>Suggest</button>
         <button type="submit" className="btn btn-green btn-inline" disabled={busy}>{editing ? "Save changes" : "Create login"}</button>
-        {editing && <button type="button" className="btn btn-outline btn-inline" onClick={() => { setEditing(null); setForm(blank) }}>Cancel</button>}
+        {editing && <button type="button" className="btn btn-outline btn-inline" onClick={() => { setEditing(null); setGated(false); setForm(blank) }}>Cancel</button>}
+        {gated && <p className="muted full" style={{ margin: 0, fontSize: ".85rem", flexBasis: "100%" }}>Recovery code accepted for this edit.</p>}
         {error && <p className="form-error full">{error}</p>}
       </form>
 
@@ -111,6 +119,7 @@ export default function AccountsPage() {
           </tbody>
         </table>
       </div>
+      {gate && <RecoveryGate message={`Editing the admin account "${gate.name}" needs the recovery code.`} onClose={() => setGate(null)} onVerified={(code) => { const r = gate; setGate(null); openForm(r, code) }} />}
     </main>
   )
 }

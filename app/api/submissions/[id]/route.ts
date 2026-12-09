@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { readDB, writeDB } from "@/lib/db"
+import { notify } from "@/lib/notify"
 import { fail, guard } from "@/lib/session"
 
 type Ctx = { params: Promise<{ id: string }> }
@@ -9,7 +10,7 @@ export async function GET(_req: Request, { params }: Ctx) {
   const g = await guard(true)
   if ("res" in g) return g.res
   const { id } = await params
-  const db = await readDB()
+  const db = await readDB("completions", "accounts", "courses")
   const c = db.completions.find((x) => x.id === id)
   if (!c) return fail("Submission not found.", 404)
   const user = db.accounts.find((a) => a.id === c.userId)
@@ -29,16 +30,18 @@ export async function PATCH(request: Request, { params }: Ctx) {
   if ("res" in g) return g.res
   const { id } = await params
   const b = await request.json().catch(() => ({}))
-  const db = await readDB()
+  const db = await readDB("completions", "courses", "notifications")
   const c = db.completions.find((x) => x.id === id)
   if (!c) return fail("Submission not found.", 404)
   if (b.action === "confirm") {
     if (!c.passed) return fail("That attempt did not pass, so there's nothing to confirm.")
     c.confirmedAt = new Date().toISOString()
     c.confirmedBy = g.user.id
+    notify(db.notifications, c.userId, `Your completion of "${db.courses.find((x) => x.id === c.courseId)?.title ?? "a course"}" was confirmed.`)
   } else if (b.action === "unconfirm") {
     c.confirmedAt = null
     c.confirmedBy = null
+    notify(db.notifications, c.userId, `The confirmation of your "${db.courses.find((x) => x.id === c.courseId)?.title ?? "course"}" completion was taken back.`)
   } else return fail("Bad action.")
   await writeDB(db)
   return NextResponse.json({ ok: true, confirmedAt: c.confirmedAt })

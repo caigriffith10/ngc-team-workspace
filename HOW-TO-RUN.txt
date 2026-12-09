@@ -48,3 +48,22 @@ Vercel can't save files, so the site uses a free Neon database there. The code s
      $env:DATABASE_URL="your neon string"; npm run import-data
    Then delete the demo accounts on the Accounts page.
 Limit: Vercel rejects a single save larger than about 4.5 MB, so keep attached files small (a few MB per save).
+
+---------------------------------------------------------------
+ADMIN SECURITY: RECOVERY CODE AND ACCOUNT LOCKDOWN
+---------------------------------------------------------------
+There is only ONE admin account. Nobody can create a second one.
+
+A recovery code protects it. It is needed to:
+  - open the admin account for editing on the Accounts page (change its username or password)
+  - lock down the admin account (Settings, very bottom)
+  - open the admin account again after it was locked down
+
+If you think the admin login leaked: Settings > Account lockdown (bottom), enter the recovery code,
+type "proceed". Everyone is signed out and the account stays locked until the recovery code is
+entered. Then change the admin password on the Accounts page.
+
+The recovery code can ONLY be changed in a terminal (there is no page for it). In the project folder run:
+    node scripts/set-recovery-code.mjs "the new code"
+then restart "npm run dev" (or redeploy). Anyone who needs the code should consult the app developer.
+

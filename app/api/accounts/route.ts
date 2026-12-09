@@ -30,6 +30,8 @@ export async function POST(request: Request) {
   const db = await readDB("accounts", "customRoles")
   if (typeof role !== "string" || ![...BUILT_IN_ROLES, ...db.customRoles.map((r) => r.name)].includes(role)) return fail("Pick a role.")
   if (db.accounts.some((a) => usernameKey(a.username) === usernameKey(username))) return fail("That username is already taken.")
+  // There is exactly one admin account (the owner of the workspace). A second one can never be made.
+  if (role === "Admin" && db.accounts.some((a) => a.role === "Admin")) return fail("There is only one admin account, and it already exists. No one else can be made an admin.")
   const account: Account = { id: uid(), name, username, email, role, password: encryptPassword(password), createdAt: new Date().toISOString() }
   db.accounts.push(account)
   await writeDB(db)

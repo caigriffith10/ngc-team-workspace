@@ -7,6 +7,7 @@ import { api, send } from "@/lib/client"
 import { fmtSize } from "@/lib/clientFiles"
 import { fmtMinutes } from "@/lib/status"
 import { CompletionSummary, Course } from "@/lib/types"
+import Portal from "@/components/Portal"
 
 type Person = { id: string; name: string; role: string }
 type CourseLite = { id: string; title: string }
@@ -100,7 +101,7 @@ export function SubmissionModal({ id, onClose }: { id: string; onClose: () => vo
   const blocks = d?.course?.pages.flatMap((p) => p.blocks.map((b) => ({ b, page: p.title }))) ?? []
 
   return (
-    <div className="modal-back" onClick={onClose}>
+    <Portal><div className="modal-back" onClick={onClose}>
       <div className="modal wide" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="sub-title" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <h2 id="sub-title">{d?.user?.name ?? "Submission"}: {d?.course?.title ?? ""}</h2>
         {error && <p className="form-error">{error}</p>}
@@ -162,6 +163,6 @@ export function SubmissionModal({ id, onClose }: { id: string; onClose: () => vo
             : <button className="btn btn-green" onClick={() => act("confirm")}>✓ Confirm completion</button>)}
         </div>
       </div>
-    </div>
+    </div></Portal>
   )
 }

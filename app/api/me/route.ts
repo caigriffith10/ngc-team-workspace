@@ -23,6 +23,8 @@ export async function PATCH(request: Request) {
   }
   if (body.theme === "light" || body.theme === "dark") me.theme = body.theme
   else if (body.theme === "system") delete me.theme
+  // "Got it" on the role welcome: remember which role they have now seen explained.
+  if (body.ackRole === true) me.seenRole = me.role
   // Usernames and passwords can only be changed by an admin (/api/accounts/[id]).
   await writeDB(db)
   return NextResponse.json(publicAccount(me))

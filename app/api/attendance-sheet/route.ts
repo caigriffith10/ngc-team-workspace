@@ -1,23 +1,17 @@
 import { NextResponse } from "next/server"
-import { ATTENDANCE_SHEET_URL } from "@/lib/contact"
+import { readDB } from "@/lib/db"
+import { resolveSheetUrl } from "@/lib/serviceSheet"
+import { toCsvUrl } from "@/lib/links"
 import { parseCsv } from "@/lib/csv"
 import { isSheetUrl } from "@/lib/links"
 import { guardPerm } from "@/lib/session"
 
-/** A normal Google Sheets link becomes its CSV download link. Other links are used as they are. */
-function toCsvUrl(url: string): string {
-  const m = /^https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]+)/.exec(url)
-  if (!m) return url
-  const gid = /[#&?]gid=(\d+)/.exec(url)?.[1]
-  return `https://docs.google.com/spreadsheets/d/${m[1]}/export?format=csv${gid ? `&gid=${gid}` : ""}`
-}
-
 // Admins and Senior Leads: read Instructor Attendance from the Google spreadsheet.
-// The link lives in code (ATTENDANCE_SHEET_URL in lib/contact.ts) or in .env.local (ATTENDANCE_SHEET_URL).
+// The link is set by an admin in Settings (falls back to ATTENDANCE_SHEET_URL in .env.local or lib/contact.ts).
 export async function GET() {
   const g = await guardPerm("viewAttendance")
   if ("res" in g) return g.res
-  const url = (process.env.ATTENDANCE_SHEET_URL || ATTENDANCE_SHEET_URL).trim()
+  const url = resolveSheetUrl((await readDB("service")).service.sheetUrl) // the link an admin pasted in Settings wins
   const base = { sourceUrl: url, fetchedAt: new Date().toISOString() }
   if (!url) return NextResponse.json({ ...base, connected: false, message: "The attendance spreadsheet isn't connected yet." })
   if (!isSheetUrl(url)) return NextResponse.json({ ...base, connected: false, message: "The attendance spreadsheet link must be a https://docs.google.com/spreadsheets/... link." })

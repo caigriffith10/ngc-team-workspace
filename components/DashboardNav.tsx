@@ -3,6 +3,8 @@
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import Header from "@/components/Header"
+import NotificationBell from "@/components/NotificationBell"
+import RoleInfo from "@/components/RoleInfo"
 
 export default function DashboardNav({ role }: { role: string }) {
   const pathname = usePathname()
@@ -35,6 +37,8 @@ export default function DashboardNav({ role }: { role: string }) {
         ))}
       </nav>
       <div className="nav-user">
+        <NotificationBell />
+        <RoleInfo />
         <Link href="/dashboard/settings" className={`nav-gear${pathname.startsWith("/dashboard/settings") ? " on" : ""}`} aria-label="Settings" title="Settings">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
