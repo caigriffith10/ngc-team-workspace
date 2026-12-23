@@ -58,7 +58,7 @@ export default function CoursePlayer() {
       <span> Preview mode: nothing here is saved or counted.</span>
       <div className="btn-row">
         <Link href={`/dashboard/courses/${id}/edit`} className="btn btn-green btn-sm">← Back to editor</Link>
-        <Link href="/dashboard/instructor-courses" className="btn btn-outline btn-sm">Instructor Courses</Link>
+        <Link href="/dashboard/instructor-courses" className="btn btn-outline btn-sm">Training</Link>
       </div>
     </div>
   ) : null
@@ -102,7 +102,7 @@ export default function CoursePlayer() {
                     <div key={q.id} style={{ display: "grid", gap: ".15rem" }}>
                       <p style={{ margin: 0 }}>{ok ? "✓ Correct:" : "✗ Missed:"} {q.question}</p>
                       {!ok && <span className="muted" style={{ fontSize: ".9rem" }}>Your answer: {mine}</span>}
-                      <span className="muted" style={{ fontSize: ".9rem" }}>Correct answer: {(result.key[q.id] ?? []).map((n) => q.options[n]).join("; ")}</span>
+                      {result.key[q.id] && <span className="muted" style={{ fontSize: ".9rem" }}>Correct answer: {result.key[q.id].map((n) => q.options[n]).join("; ")}</span>}
                     </div>
                   )
                 })}

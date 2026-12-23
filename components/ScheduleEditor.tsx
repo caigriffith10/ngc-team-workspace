@@ -1,7 +1,6 @@
 "use client"
 
 import { useState } from "react"
-import ImportModal from "@/components/ImportModal"
 import { api, send } from "@/lib/client"
 import { ScheduleDay, uid } from "@/lib/types"
 
@@ -17,7 +16,6 @@ const blank = { date: "", title: "", startTime: "", endTime: "", location: "", n
 export default function ScheduleEditor({ days, onSaved }: { days: ScheduleDay[]; onSaved: (days: ScheduleDay[]) => void }) {
   const [draft, setDraft] = useState<ScheduleDay[]>(days)
   const [dirty, setDirty] = useState(false)
-  const [importing, setImporting] = useState(false)
   const [adding, setAdding] = useState(false)
   const [form, setForm] = useState(blank)
   const [formErr, setFormErr] = useState("")
@@ -49,15 +47,6 @@ export default function ScheduleEditor({ days, onSaved }: { days: ScheduleDay[];
     setMsg({ ok: true, text: `Added ${fresh.length} day${fresh.length === 1 ? "" : "s"}. Click Save to keep ${fresh.length === 1 ? "it" : "them"}.` })
   }
 
-  function addImported(list: ScheduleDay[]) {
-    const have = new Set(draft.map((d) => `${d.date}|${d.title}`))
-    const fresh = list.filter((d) => !have.has(`${d.date}|${d.title}`)).map((d) => ({ ...d, id: uid() }))
-    setDraft(sortDays([...draft, ...fresh]))
-    setDirty(true)
-    setImporting(false)
-    setMsg({ ok: true, text: `Added ${fresh.length} day${fresh.length === 1 ? "" : "s"}${list.length - fresh.length ? ` (${list.length - fresh.length} already on the list)` : ""}. Click Save to keep them.` })
-  }
-
   async function save() {
     setBusy(true); setMsg(null)
     try {
@@ -75,7 +64,6 @@ export default function ScheduleEditor({ days, onSaved }: { days: ScheduleDay[];
         <div className="btn-row">
           <button className="btn btn-outline" onClick={openAdd}>＋ Add day</button>
           <button className="btn btn-green" onClick={save} disabled={busy || !dirty}>{busy ? "Saving..." : "💾 Save"}</button>
-          <button className="btn btn-outline" onClick={() => setImporting(true)}>✨ Import from Claude</button>
         </div>
       </div>
       {msg && <div className={msg.ok ? "notice" : "notice warn"}>{msg.text}</div>}
@@ -122,9 +110,9 @@ export default function ScheduleEditor({ days, onSaved }: { days: ScheduleDay[];
 
       <div className="panel table-wrap">
         <table className="table sched-edit">
-          <thead><tr><th>Date</th><th>Title</th><th>Start</th><th>End</th><th>Location</th><th>Notes</th><th /></tr></thead>
+          <thead><tr><th>Date</th><th>Title</th><th>Start</th><th>End</th><th>Location</th><th>Notes</th><th>Cancelled</th><th /></tr></thead>
           <tbody>
-            {draft.length === 0 && <tr><td colSpan={7} className="muted center">No days yet. Add one, or import a whole schedule from Claude.</td></tr>}
+            {draft.length === 0 && <tr><td colSpan={8} className="muted center">No days yet.</td></tr>}
             {draft.map((d) => (
               <tr key={d.id}>
                 <td><input type="date" className="input" aria-label="Date" value={d.date} onChange={(e) => patch(d.id, { date: e.target.value })} /></td>
@@ -133,6 +121,7 @@ export default function ScheduleEditor({ days, onSaved }: { days: ScheduleDay[];
                 <td><input type="time" className="input" aria-label="End time" value={d.endTime} onChange={(e) => patch(d.id, { endTime: e.target.value })} /></td>
                 <td><input className="input" aria-label="Location" value={d.location} onChange={(e) => patch(d.id, { location: e.target.value })} /></td>
                 <td><input className="input" aria-label="Notes" value={d.notes} onChange={(e) => patch(d.id, { notes: e.target.value })} /></td>
+                <td><input type="checkbox" aria-label="Cancelled" checked={!!d.cancelled} onChange={(e) => patch(d.id, { cancelled: e.target.checked })} /></td>
                 <td className="right"><button className="tool danger" title="Remove day" onClick={() => { setDraft(draft.filter((x) => x.id !== d.id)); setDirty(true) }}>🗑</button></td>
               </tr>
             ))}
@@ -140,7 +129,6 @@ export default function ScheduleEditor({ days, onSaved }: { days: ScheduleDay[];
         </table>
       </div>
 
-      {importing && <ImportModal kind="schedule" onClose={() => setImporting(false)} onDays={addImported} />}
     </>
   )
 }

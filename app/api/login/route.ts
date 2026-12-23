@@ -1,47 +1,41 @@
 import { NextResponse } from "next/server"
 import { COOKIE_NAME, REMEMBER_SECONDS, SESSION_SECONDS, createSession } from "@/lib/auth"
-import { passwordMatches } from "@/lib/crypto"
+import { hashPassword, isOldPassword, passwordMatches, readOldPassword } from "@/lib/crypto"
 import { readDB, writeDB } from "@/lib/db"
+import { countAttempt, forgetAttempts } from "@/lib/throttle"
 import { usernameKey } from "@/lib/username"
 
-// Failed-login limits, kept in the database so they hold even when the site runs on several servers (Vercel).
-//   per network address: 10 failures / 10 minutes     per username: 10 failures / 15 minutes
-const LIMITS = { ip: { max: 10, windowMs: 10 * 60_000 }, user: { max: 10, windowMs: 15 * 60_000 } }
-const MAX_ENTRIES = 2000
+// Login limits, kept in the database so they hold even when the site runs on several servers (Vercel).
+// The address limit is higher because a whole class can share one address. The tight limit is per username FROM ONE address,
+// so a stranger guessing can't lock the real person out; the higher per-username total still caps guessing from many addresses.
+const WINDOW = { ip: { max: 30, windowMs: 10 * 60_000 }, userIp: { max: 10, windowMs: 15 * 60_000 }, user: { max: 50, windowMs: 15 * 60_000 } }
 
+const clientIp = (request: Request) => (request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown").slice(0, 64)
+
+const DUMMY_HASH = hashPassword("no such account") // checked for unknown usernames so timing looks the same
 const tooMany = () => NextResponse.json({ error: "Too many attempts. Wait a few minutes and try again." }, { status: 429 })
 
 export async function POST(request: Request) {
-  const ip = (request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown").slice(0, 64)
   const body = await request.json().catch(() => null)
   const username = typeof body?.username === "string" ? usernameKey(body.username) : ""
   const password = typeof body?.password === "string" ? body.password.slice(0, 200) : ""
   const remember = body?.remember === true
-  const now = Date.now()
 
   const db = await readDB("accounts", "throttle")
-  const ipKey = `ip:${ip}`
-  const userKey = `user:${username.slice(0, 60)}`
-  const live = (k: string) => { const e = db.throttle[k]; return e && e.resetAt > now ? e : null }
-  if ((live(ipKey)?.count ?? 0) >= LIMITS.ip.max || (live(userKey)?.count ?? 0) >= LIMITS.user.max) return tooMany()
+  const ip = clientIp(request), who = username.slice(0, 60)
+  const rules = [{ key: `ip:${ip}`, ...WINDOW.ip }, { key: `userip:${who}|${ip}`, ...WINDOW.userIp }, { key: `user:${who}`, ...WINDOW.user }]
+  if (!(await countAttempt(db, rules))) return tooMany()
 
   const account = db.accounts.find((a) => usernameKey(a.username) === username)
   // Check a password even for unknown usernames so timing doesn't reveal which usernames exist.
-  const ok = account ? passwordMatches(password, account.password) : passwordMatches(password, "x:y:z") && false
+  const ok = account ? passwordMatches(password, account.password) : passwordMatches(password, DUMMY_HASH) && false
 
-  if (!account || !ok) {
-    for (const [k, rule] of [[ipKey, LIMITS.ip], [userKey, LIMITS.user]] as const) {
-      const e = live(k)
-      db.throttle[k] = { count: (e?.count ?? 0) + 1, resetAt: e?.resetAt ?? now + rule.windowMs }
-    }
-    for (const k of Object.keys(db.throttle)) if (db.throttle[k].resetAt <= now) delete db.throttle[k]
-    const keys = Object.keys(db.throttle)
-    if (keys.length > MAX_ENTRIES) for (const k of keys.slice(0, keys.length - MAX_ENTRIES)) delete db.throttle[k]
-    await writeDB(db)
-    return NextResponse.json({ error: "Incorrect username or password." }, { status: 401 })
-  }
+  if (!account || !ok) return NextResponse.json({ error: "Incorrect username or password." }, { status: 401 })
 
-  if (db.throttle[ipKey] || db.throttle[userKey]) { delete db.throttle[ipKey]; delete db.throttle[userKey]; await writeDB(db) }
+  await forgetAttempts(db, rules)
+  // Passwords saved by the older, readable method become one-way hashes.
+  for (const a of db.accounts) if (isOldPassword(a.password)) { const plain = readOldPassword(a.password); if (plain) a.password = hashPassword(plain) }
+  await writeDB(db)
   const res = NextResponse.json({ ok: true })
   // Remember me: a long-lived cookie that survives closing the browser until Sign out.
   // Otherwise: a session cookie (gone when the browser closes) that also expires after 8 hours.

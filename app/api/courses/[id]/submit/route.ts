@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { readPayload } from "@/lib/auth"
-import { readDB, writeDB } from "@/lib/db"
-import { notify } from "@/lib/notify"
+import { getFile, readDB, writeDB } from "@/lib/db"
+import { externalize } from "@/lib/files"
 import { fail, guard } from "@/lib/session"
 import { isVisibleTo } from "@/lib/status"
 import { Completion, PASS_PERCENT, SubmittedFile, uid } from "@/lib/types"
@@ -74,7 +74,11 @@ export async function POST(request: Request, { params }: Ctx) {
       if (!text) return fail(`Please write your answer for: "${block.prompt || "written answer"}".`)
       savedResponses[block.id] = text
     } else if (block.type === "upload") {
-      const f = cleanSubmittedFile(uploads[block.id], block.id)
+      const up = uploads[block.id] as { data?: string } | undefined
+      const stored = await getFile(String(up?.data ?? ""))
+      // A stored file must be one this person uploaded.
+      const f = cleanSubmittedFile(stored ? (stored.owner === g.user.id ? { ...up, data: stored.data } : null) : up, block.id)
+      if (f && stored) f.data = up!.data!
       if (!f) return fail(`Please upload a file (PDF, image, Word, PowerPoint, Excel, text or ZIP up to 3 MB) for: "${block.prompt || "file upload"}".`)
       files.push(f)
     }
@@ -88,10 +92,11 @@ export async function POST(request: Request, { params }: Ctx) {
       id: uid(), userId: g.user.id, courseId: id, completedAt: new Date().toISOString(), score, total, passed,
       timeSpentSec, answers: savedAnswers, responses: savedResponses, files, confirmedAt: null, confirmedBy: null, deniedAt: null, deniedBy: null, denyNote: "",
     }
+    for (const f of files) f.data = await externalize(f.data, g.user.id, false)
     db.completions.push(rec)
-    if (passed) notify(db.notifications, g.user.id, `Your submission for "${course.title}" was received and is pending approval.`)
     await writeDB(db)
   }
   // The answer key and the learner's own picks go back so they can see what they got wrong.
-  return NextResponse.json({ score, total, passed, results, key, given: savedAnswers, quizzes, passPercent: PASS_PERCENT, awaiting: passed && !isAdmin })
+  // Correct answers are only shown once passed, so a failed try can't just be copied.
+  return NextResponse.json({ score, total, passed, results, key: passed || isAdmin ? key : {}, given: savedAnswers, quizzes, passPercent: PASS_PERCENT, awaiting: passed && !isAdmin })
 }

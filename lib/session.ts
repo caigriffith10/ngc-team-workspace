@@ -3,7 +3,7 @@ import { redirect } from "next/navigation"
 import { NextResponse } from "next/server"
 import { COOKIE_NAME, readSession } from "./auth"
 import { readDB } from "./db"
-import { Account, Permission, PublicAccount, permissionsOf } from "./types"
+import { Account, PublicAccount } from "./types"
 
 export const publicAccount = ({ password: _pw, ...rest }: Account): PublicAccount => rest
 
@@ -18,36 +18,11 @@ export async function getUser(): Promise<Account | null> {
 
 export const fail = (error: string, status = 400) => NextResponse.json({ error }, { status })
 
-/** A locked-down account can do nothing (except sign out, and open the lock with the recovery code). */
-const lockedRes = () => fail("This account is locked for security reasons. Enter the recovery code to open it.", 423)
-
 /** Use at the top of an API route: const g = await guard(); if ("res" in g) return g.res */
 export async function guard(adminOnly = false): Promise<{ user: Account } | { res: NextResponse }> {
   const user = await getUser()
   if (!user) return { res: fail("Not signed in.", 401) }
-  if (user.locked) return { res: lockedRes() }
   if (adminOnly && user.role !== "Admin") return { res: fail("Admins only.", 403) }
-  return { user }
-}
-
-/** Like guard, but lets through any of the listed roles. */
-export async function guardRoles(roles: string[]): Promise<{ user: Account } | { res: NextResponse }> {
-  const user = await getUser()
-  if (!user) return { res: fail("Not signed in.", 401) }
-  if (user.locked) return { res: lockedRes() }
-  if (!roles.includes(user.role)) return { res: fail("You don't have permission to do that.", 403) }
-  return { user }
-}
-
-/** What this account's role lets them do (read fresh from the database, so role edits apply at once). */
-export const permsFor = async (user: Pick<Account, "role">): Promise<Permission[]> => permissionsOf(user.role, (await readDB("customRoles")).customRoles)
-
-/** Like guard, but lets through anyone whose role has the permission. */
-export async function guardPerm(perm: Permission): Promise<{ user: Account } | { res: NextResponse }> {
-  const user = await getUser()
-  if (!user) return { res: fail("Not signed in.", 401) }
-  if (user.locked) return { res: lockedRes() }
-  if (!(await permsFor(user)).includes(perm)) return { res: fail("You don't have permission to do that.", 403) }
   return { user }
 }
 
@@ -63,16 +38,3 @@ export async function requireAdminPage() {
   if (user.role !== "Admin") redirect("/dashboard")
 }
 
-/** For pages only roles with a permission may open (others are sent to the dashboard). */
-export async function requirePermPage(perm: Permission, to = "/dashboard") {
-  const user = await getUser()
-  if (!user) redirect("/")
-  if (!(await permsFor(user)).includes(perm)) redirect(to)
-}
-
-/** For pages only some roles may open (others are sent to the dashboard). */
-export async function requireRolesPage(roles: string[], to = "/dashboard") {
-  const user = await getUser()
-  if (!user) redirect("/")
-  if (!roles.includes(user.role)) redirect(to)
-}

@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server"
 import { readDB, writeDB } from "@/lib/db"
-import { guard, guardPerm, permsFor } from "@/lib/session"
+import { guard } from "@/lib/session"
 import { Guide, canSeeGuide, uid } from "@/lib/types"
 
 // Everyone signed in can read the guides.
 export async function GET() {
   const g = await guard()
   if ("res" in g) return g.res
-  const canEdit = (await permsFor(g.user)).includes("editGuides")
+  const canEdit = g.user.role === "Admin"
   return NextResponse.json(
     (await readDB("guides")).guides.filter((x) => canSeeGuide(x, g.user, canEdit)).map((x) => ({
       id: x.id, title: x.title, program: x.program, summary: x.summary, authorName: x.authorName,
@@ -16,9 +16,9 @@ export async function GET() {
   )
 }
 
-// Admins and Senior Leads start a new guide.
+// Admins start a new guide.
 export async function POST() {
-  const g = await guardPerm("editGuides")
+  const g = await guard(true)
   if ("res" in g) return g.res
   const now = new Date().toISOString()
   const guide: Guide = {

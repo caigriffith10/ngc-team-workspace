@@ -10,8 +10,6 @@ FIRST TIME
 Logins (click User Login):
   admin        nextgencodersadmin   (Admin)
   volunteer    ngc-volunteer        (Volunteer)   <- demo, delete before going live
-  officer      ngc-officer          (Officer)     <- demo, delete before going live
-  seniorlead   ngc-seniorlead       (Senior Lead) <- demo, delete before going live
 
 UPDATING (every time you get a new zip)
 - Extract the new zip INTO THE SAME FOLDER, right on top of the old files, and choose "Replace".
@@ -25,10 +23,10 @@ NOTES
   On Vercel it is saved in the Neon database instead (see PUTTING IT ON VERCEL below).
 - .env.local holds the login secret. It is created automatically the first time you run the site.
   Do not post or upload it anywhere public.
-- Change the admin password on the Accounts page after you sign in (Settings no longer lets anyone change usernames or passwords).
-
-OPTIONAL SETTINGS (put these in .env.local, then restart the site)
-- ATTENDANCE_SHEET_URL=   the Google Sheet link for Instructor Attendance (Share > Anyone with the link > Viewer)
+- Change the admin password in Settings after you sign in.
+- Passwords can't be read by anyone. If a volunteer forgets theirs, set a new one on the Accounts page.
+- If the ADMIN password is forgotten, run this in the project folder (with DATABASE_URL set for the hosted site):
+    node scripts/reset-admin-password.mjs "a new password"
 
 PUTTING IT ON VERCEL
 Vercel can't save files, so the site uses a free Neon database there. The code switches automatically when DATABASE_URL is set.
@@ -40,30 +38,8 @@ Vercel can't save files, so the site uses a free Neon database there. The code s
      AUTH_SECRET             any long random string (40+ characters)
      ADMIN_USERNAME          admin (or your choice)
      ADMIN_INITIAL_PASSWORD  a NEW strong password, 10+ characters (used once, to create the admin; the site refuses the default)
-     ATTENDANCE_SHEET_URL    optional, the Google Sheet link
 4. Deploy. The first visit creates the admin account in the database. No demo accounts are created there.
-5. EASIEST WAY to bring your local accounts/courses: in Neon Console open SQL Editor, paste the contents of neon-import.sql, click Run.
-   IMPORTANT: set Vercel's AUTH_SECRET to the same value as in your .env.local, or the imported passwords can't be read.
-   (Or, with the command line, in PowerShell in this folder:)
+5. To bring your local accounts and courses, run in PowerShell in this folder:
      $env:DATABASE_URL="your neon string"; npm run import-data
-   Then delete the demo accounts on the Accounts page.
-Limit: Vercel rejects a single save larger than about 4.5 MB, so keep attached files small (a few MB per save).
-
----------------------------------------------------------------
-ADMIN SECURITY: RECOVERY CODE AND ACCOUNT LOCKDOWN
----------------------------------------------------------------
-There is only ONE admin account. Nobody can create a second one.
-
-A recovery code protects it. It is needed to:
-  - open the admin account for editing on the Accounts page (change its username or password)
-  - lock down the admin account (Settings, very bottom)
-  - open the admin account again after it was locked down
-
-If you think the admin login leaked: Settings > Account lockdown (bottom), enter the recovery code,
-type "proceed". Everyone is signed out and the account stays locked until the recovery code is
-entered. Then change the admin password on the Accounts page.
-
-The recovery code can ONLY be changed in a terminal (there is no page for it). In the project folder run:
-    node scripts/set-recovery-code.mjs "the new code"
-then restart "npm run dev" (or redeploy). Anyone who needs the code should consult the app developer.
-
+   Old passwords need the same AUTH_SECRET as your .env.local until each person has signed in once.
+   Then delete the demo account on the Accounts page.

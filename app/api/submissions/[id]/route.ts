@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server"
 import { readDB, writeDB } from "@/lib/db"
-import { notify } from "@/lib/notify"
 import { fail, guard } from "@/lib/session"
 
 type Ctx = { params: Promise<{ id: string }> }
@@ -30,7 +29,7 @@ export async function PATCH(request: Request, { params }: Ctx) {
   if ("res" in g) return g.res
   const { id } = await params
   const b = await request.json().catch(() => ({}))
-  const db = await readDB("completions", "courses", "notifications")
+  const db = await readDB("completions", "courses")
   const c = db.completions.find((x) => x.id === id)
   if (!c) return fail("Submission not found.", 404)
   const title = db.courses.find((x) => x.id === c.courseId)?.title ?? "a course"
@@ -39,18 +38,15 @@ export async function PATCH(request: Request, { params }: Ctx) {
     c.confirmedAt = new Date().toISOString()
     c.confirmedBy = g.user.id
     c.deniedAt = null; c.deniedBy = null; c.denyNote = ""
-    notify(db.notifications, c.userId, `Your submission for "${title}" was approved.`)
   } else if (b.action === "deny") {
     if (!c.passed) return fail("That attempt did not pass, so there's nothing to deny.")
     const note = typeof b.note === "string" ? b.note.trim().slice(0, 300) : ""
     c.confirmedAt = null; c.confirmedBy = null
     c.deniedAt = new Date().toISOString(); c.deniedBy = g.user.id; c.denyNote = note
-    notify(db.notifications, c.userId, `Your submission for "${title}" was denied. Please redo the course.${note ? ` Note: ${note}` : ""}`)
   } else if (b.action === "unconfirm") {
     c.confirmedAt = null
     c.confirmedBy = null
     c.deniedAt = null; c.deniedBy = null; c.denyNote = ""
-    notify(db.notifications, c.userId, `The approval of your "${title}" submission was taken back. It is pending approval again.`)
   } else return fail("Bad action.")
   await writeDB(db)
   return NextResponse.json({ ok: true, confirmedAt: c.confirmedAt })

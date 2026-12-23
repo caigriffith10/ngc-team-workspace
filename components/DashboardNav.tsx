@@ -3,20 +3,17 @@
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import Header from "@/components/Header"
-import NotificationBell from "@/components/NotificationBell"
-import RoleInfo from "@/components/RoleInfo"
 
-export default function DashboardNav({ role }: { role: string }) {
+export default function DashboardNav() {
   const pathname = usePathname()
   const router = useRouter()
-  const isAdmin = role === "Admin"
 
   // Only the everyday pages live up here. Everything else is on the dashboard.
   const links = [
     { href: "/dashboard", label: "Dashboard", active: pathname === "/dashboard" },
     {
       href: "/dashboard/instructor-courses",
-      label: "Instructor Courses",
+      label: "Training",
       active: pathname.startsWith("/dashboard/instructor-courses") || pathname.startsWith("/dashboard/courses"),
     },
     { href: "/dashboard/schedule", label: "Schedule", active: pathname.startsWith("/dashboard/schedule") },
@@ -37,8 +34,6 @@ export default function DashboardNav({ role }: { role: string }) {
         ))}
       </nav>
       <div className="nav-user">
-        <NotificationBell />
-        <RoleInfo />
         <Link href="/dashboard/settings" className={`nav-gear${pathname.startsWith("/dashboard/settings") ? " on" : ""}`} aria-label="Settings" title="Settings">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />

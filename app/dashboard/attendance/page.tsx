@@ -1,126 +1,140 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
+import SignInList from "@/components/SignInList"
 import { Pill } from "@/components/StatusPill"
-import { api } from "@/lib/client"
+import { api, send } from "@/lib/client"
+import { SESSION_MINUTES, fmtDate } from "@/lib/service"
+import { Absence, Checkin, ScheduleDay } from "@/lib/types"
 
-type Sheet =
-  | { connected: true; header: string[]; rows: string[][]; sourceUrl: string; fetchedAt: string }
-  | { connected: false; message: string; sourceUrl: string; fetchedAt: string }
-type Person = { id: string; name: string; role: string; email?: string }
+type Data = { isAdmin: boolean; today: string; schedule: ScheduleDay[]; people: { id: string; name: string }[]; checkins: Checkin[]; absences: Absence[] }
+const TONE = { pending: "amber", approved: "green", denied: "red" } as const
 
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "")
+export default function AttendancePage() {
+  const [data, setData] = useState<Data | null>(null)
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [date, setDate] = useState("")
+  const [reason, setReason] = useState("")
 
-function tone(value: string): string {
-  const v = value.trim().toLowerCase()
-  if (!v) return "gray"
-  if (/^(present|here|yes|y|✓|✔|attended|on time|late)\b/.test(v)) return "green"
-  if (/^(absent|no|n|✗|✘|missed|did not)\b/.test(v)) return "red"
-  return "gray"
-}
+  const load = useCallback(() => api<Data>("/api/attendance").then(setData).catch((e) => setError(e.message)), [])
+  useEffect(() => { void load() }, [load])
 
-type Line = { key: string; name: string; role: string; status: string; asOf: string; found: boolean; onSite: boolean }
+  async function act(body: Record<string, unknown>) {
+    setBusy(true); setError("")
+    try { await api("/api/attendance", send("POST", body)); await load(); return true }
+    catch (e) { setError((e as Error).message); return false }
+    finally { setBusy(false) }
+  }
 
-export default function InstructorAttendance() {
-  const [sheet, setSheet] = useState<Sheet | null>(null)
-  const [people, setPeople] = useState<Person[] | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [query, setQuery] = useState("")
+  if (!data) return <main className="dash-main"><p className="muted">{error || "Loading..."}</p></main>
+  const name = (id: string) => data.people.find((p) => p.id === id)?.name ?? "(deleted account)"
+  const live = data.schedule.filter((d) => !d.cancelled)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    try { setSheet(await api<Sheet>("/api/attendance-sheet")) } finally { setLoading(false) }
-  }, [])
+  if (!data.isAdmin) {
+    const upcoming = live.filter((d) => d.date >= data.today)
+    const attended = data.checkins.filter((c) => live.some((d) => d.date === c.date) || !data.schedule.some((d) => d.date === c.date)).sort((a, b) => (a.date < b.date ? 1 : -1))
+    return (
+      <main className="dash-main">
+        <div className="page-title"><div><h1>Attendance</h1><p>Classes you attended, and absences you send ahead of time.</p></div></div>
+        {error && <p className="form-error">{error}</p>}
+        <form className="panel form-row" onSubmit={async (e) => { e.preventDefault(); if (await act({ action: "absence", date, reason })) { setReason(""); setDate("") } }}>
+          <div className="field"><label htmlFor="ab-date">Class you&apos;ll miss</label>
+            <select id="ab-date" className="input" required value={date} onChange={(e) => setDate(e.target.value)}>
+              <option value="">Pick a class</option>
+              {upcoming.map((d) => <option key={d.id} value={d.date}>{fmtDate(d.date)}{d.title ? ` · ${d.title}` : ""}</option>)}
+            </select>
+          </div>
+          <div className="field grow"><label htmlFor="ab-why">Reason</label><input id="ab-why" className="input" required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
+          <button className="btn btn-green btn-inline" type="submit" disabled={busy}>Send absence</button>
+        </form>
+        {data.absences.length > 0 && (
+          <div className="panel table-wrap">
+            <table className="table">
+              <thead><tr><th>Absence</th><th>Reason</th><th>Status</th><th /></tr></thead>
+              <tbody>
+                {[...data.absences].sort((a, b) => (a.date < b.date ? 1 : -1)).map((a) => (
+                  <tr key={a.id}>
+                    <td>{fmtDate(a.date)}</td><td>{a.reason}</td><td><Pill tone={TONE[a.status]}>{a.status}</Pill></td>
+                    <td className="right">{a.status === "pending" && <button className="link-btn danger" disabled={busy} onClick={() => act({ action: "cancel-absence", id: a.id })}>Cancel</button>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <h2 className="label-caps" style={{ marginTop: "1.5rem" }}>Attended ({attended.length})</h2>
+        <div className="panel table-wrap">
+          <table className="table">
+            <thead><tr><th>Date</th><th>Class</th></tr></thead>
+            <tbody>
+              {attended.length === 0 && <tr><td colSpan={2} className="muted center">No check-ins yet.</td></tr>}
+              {attended.map((c) => <tr key={c.id}><td>{fmtDate(c.date)}</td><td>{data.schedule.find((d) => d.date === c.date)?.title || "Class"}</td></tr>)}
+            </tbody>
+          </table>
+        </div>
+      </main>
+    )
+  }
 
-  useEffect(() => {
-    api<Person[]>("/api/people").then(setPeople).catch(() => setPeople([]))
-    void load()
-  }, [load])
-
-  // One line per instructor: matched to the spreadsheet by name (or email), with the status written there.
-  const lines = useMemo<Line[]>(() => {
-    if (!people) return []
-    const out: Line[] = []
-    let data: { header: string[]; rows: string[][] } | null = null
-    if (sheet?.connected) data = { header: sheet.header, rows: sheet.rows }
-    const h = data?.header ?? []
-    const nameCol = h.findIndex((x) => /name|instructor/i.test(x))
-    const emailCol = h.findIndex((x) => /e-?mail/i.test(x))
-    const statusCol = h.findIndex((x) => /status|attendance|present|here/i.test(x))
-    const used = new Set<number>()
-
-    const pick = (row: string[]): { status: string; asOf: string } => {
-      if (statusCol >= 0) return { status: (row[statusCol] ?? "").trim(), asOf: "" }
-      // No status column: use the last filled-in cell (a sheet with one column per class day).
-      for (let c = row.length - 1; c >= 0; c--) {
-        if (c === nameCol || c === emailCol) continue
-        if ((row[c] ?? "").trim()) return { status: row[c].trim(), asOf: h[c] ?? "" }
-      }
-      return { status: "", asOf: "" }
-    }
-
-    for (const p of people) {
-      let idx = -1
-      if (data) {
-        idx = data.rows.findIndex((r, i) => !used.has(i) && ((nameCol >= 0 && norm(r[nameCol] ?? "") === norm(p.name)) || (emailCol >= 0 && p.email && norm(r[emailCol] ?? "") === norm(p.email))))
-        if (idx >= 0) used.add(idx)
-      }
-      const got = idx >= 0 && data ? pick(data.rows[idx]) : { status: "", asOf: "" }
-      out.push({ key: p.id, name: p.name, role: p.role, status: got.status, asOf: got.asOf, found: idx >= 0, onSite: true })
-    }
-    if (data && nameCol >= 0) {
-      data.rows.forEach((r, i) => {
-        if (used.has(i) || !(r[nameCol] ?? "").trim()) return
-        const got = pick(r)
-        out.push({ key: `sheet-${i}`, name: r[nameCol].trim(), role: "", status: got.status, asOf: got.asOf, found: true, onSite: false })
-      })
-    }
-    return out
-  }, [people, sheet])
-
-  const shown = query.trim() ? lines.filter((l) => l.name.toLowerCase().includes(query.trim().toLowerCase())) : lines
-
+  const started = [...live].filter((d) => d.date <= data.today).sort((a, b) => (a.date < b.date ? 1 : -1))
+  const day = date || started[0]?.date || ""
+  const here = new Set(data.checkins.filter((c) => c.date === day).map((c) => c.userId))
+  const waiting = data.absences.filter((a) => a.status === "pending").sort((a, b) => (a.date < b.date ? -1 : 1))
   return (
     <main className="dash-main">
-      <div className="page-title">
-        <div>
-          <h1>Instructor Attendance</h1>
-          <p>Every instructor and their attendance status, read from the Google spreadsheet.</p>
-        </div>
-        <div className="btn-row">
-          {sheet?.sourceUrl && <a className="btn btn-outline" href={sheet.sourceUrl} target="_blank" rel="noopener noreferrer">Open spreadsheet</a>}
-          <button className="btn btn-outline" onClick={load} disabled={loading}>{loading ? "Refreshing..." : "Refresh"}</button>
-        </div>
-      </div>
-
-      {sheet && !sheet.connected && sheet.message && <div className="notice warn">{sheet.message}</div>}
-
-      <div className="toolbar">
-        <input className="input" style={{ maxWidth: "20rem" }} aria-label="Search instructors" placeholder="Search by name…" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <span className="muted" style={{ fontSize: ".85rem" }}>
-          {lines.length} instructor{lines.length === 1 ? "" : "s"}{sheet?.connected ? ` · updated ${new Date(sheet.fetchedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}
-        </span>
-      </div>
-
-      <div className="panel table-wrap">
-        <table className="table">
-          <thead><tr><th>Instructor</th><th>Role</th><th>Attendance status</th></tr></thead>
-          <tbody>
-            {people && shown.length === 0 && <tr><td colSpan={3} className="muted center">{lines.length === 0 ? "No instructors yet." : "No one matches."}</td></tr>}
-            {shown.map((l) => (
-              <tr key={l.key}>
-                <td>{l.name}{!l.onSite && <span className="muted"> (not on the site)</span>}</td>
-                <td>{l.role ? <span className="chip">{l.role}</span> : <span className="muted">—</span>}</td>
-                <td>
-                  {l.status
-                    ? <><Pill tone={tone(l.status)}>{l.status}</Pill>{l.asOf && <span className="muted" style={{ marginLeft: ".5rem", fontSize: ".82rem" }}>{l.asOf}</span>}</>
-                    : <span className="muted">{sheet?.connected ? (l.found ? "—" : "Not in the spreadsheet") : "Not connected"}</span>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <div className="page-title"><div><h1>Attendance</h1><p>Tick who came. Each check-in records {SESSION_MINUTES / 60} service hours.</p></div></div>
+      {error && <p className="form-error">{error}</p>}
+      {waiting.length > 0 && (
+        <>
+          <h2 className="label-caps">Absences to review</h2>
+          <div className="panel table-wrap">
+            <table className="table">
+              <thead><tr><th>Volunteer</th><th>Class</th><th>Reason</th><th /></tr></thead>
+              <tbody>
+                {waiting.map((a) => (
+                  <tr key={a.id}>
+                    <td>{name(a.userId)}</td><td>{fmtDate(a.date)}</td><td>{a.reason}</td>
+                    <td className="right">
+                      <button className="link-btn" disabled={busy} onClick={() => act({ action: "decide-absence", id: a.id, status: "approved" })}>Approve</button>
+                      <button className="link-btn danger" disabled={busy} onClick={() => act({ action: "decide-absence", id: a.id, status: "denied" })}>Deny</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      {started.length === 0 ? <div className="empty-note"><span>No class has started yet. Add class dates on the Schedule.</span></div> : (
+        <>
+          <div className="field" style={{ maxWidth: "24rem", margin: "1.25rem 0 .75rem" }}>
+            <label htmlFor="at-day">Class</label>
+            <select id="at-day" className="input" value={day} onChange={(e) => setDate(e.target.value)}>
+              {started.map((d) => <option key={d.id} value={d.date}>{fmtDate(d.date)}{d.title ? ` · ${d.title}` : ""}</option>)}
+            </select>
+          </div>
+          <div className="panel table-wrap">
+            <table className="table">
+              <thead><tr><th>Volunteer</th><th>Present</th><th>Absence sent</th></tr></thead>
+              <tbody>
+                {data.people.length === 0 && <tr><td colSpan={3} className="muted center">No volunteer accounts yet.</td></tr>}
+                {data.people.map((p) => {
+                  const away = data.absences.find((a) => a.userId === p.id && a.date === day)
+                  return (
+                    <tr key={p.id}>
+                      <td>{p.name}</td>
+                      <td><input type="checkbox" aria-label={`${p.name} was present`} checked={here.has(p.id)} disabled={busy} onChange={(e) => act({ action: "checkin", userId: p.id, date: day, present: e.target.checked })} /></td>
+                      <td>{away ? <>{away.reason} <Pill tone={TONE[away.status]}>{away.status}</Pill></> : <span className="muted">—</span>}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      <SignInList />
     </main>
   )
 }

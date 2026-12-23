@@ -1,9 +1,9 @@
 "use client"
 
-import { useState } from "react"
-import { fmtSize, PickedFile, readPickedFile } from "@/lib/clientFiles"
+import { useRef, useState } from "react"
+import { fmtSize, PickedFile, readPickedFile, uploadData } from "@/lib/clientFiles"
 import { sanitizeHtml } from "@/lib/sanitize"
-import { Block, FILE_ACCEPT, MAX_FILE_BYTES } from "@/lib/types"
+import { Block, FILE_ACCEPT, FILE_REF, MAX_FILE_BYTES } from "@/lib/types"
 import { youtubeEmbedUrl } from "@/lib/video"
 
 export type Answers = Record<string, number[]>
@@ -24,6 +24,8 @@ export type LearnerState = {
 /** Shows one block the way a learner sees it. Used by the course player and the builder's preview. */
 export function BlockView({ block, st }: { block: Block; st: LearnerState }) {
   const [err, setErr] = useState("")
+  const latestUploads = useRef(st.uploads)
+  latestUploads.current = st.uploads
 
   if (block.type === "text") return <div className="rich" dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.html) }} />
 
@@ -48,7 +50,7 @@ export function BlockView({ block, st }: { block: Block; st: LearnerState }) {
         <span style={{ fontSize: "1.5rem" }} aria-hidden="true"></span>
         <span className="nm">{block.name}</span>
         <span className="sz">{fmtSize(block.size)}</span>
-        <a className="btn btn-outline btn-sm" href={block.data} download={block.name}>Download</a>
+        <a className="btn btn-outline btn-sm" href={FILE_REF.test(block.data) ? `/api/files/${block.data.slice(5)}?name=${encodeURIComponent(block.name)}` : block.data} download={block.name}>Download</a>
       </div>
     )
   }
@@ -91,7 +93,11 @@ export function BlockView({ block, st }: { block: Block; st: LearnerState }) {
       e.target.value = ""
       if (!file) return
       setErr("")
-      try { st.setUploads({ ...st.uploads, [block.id]: await readPickedFile(file) }) } catch (x) { setErr((x as Error).message) }
+      try {
+        const picked = await readPickedFile(file)
+        const data = await uploadData(picked.data)
+        st.setUploads({ ...latestUploads.current, [block.id]: { ...picked, data } }) // newest list: another upload may have finished
+      } catch (x) { setErr((x as Error).message) }
     }
     return (
       <div className={`dropzone${f ? " has" : ""}`}>

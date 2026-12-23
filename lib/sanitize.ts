@@ -2,6 +2,8 @@
 
 const ALLOWED_TAGS = new Set(["p", "br", "b", "strong", "i", "em", "u", "s", "h2", "h3", "ul", "ol", "li", "blockquote", "code", "pre", "a", "hr"])
 
+/** For search boxes: without < and > no script tag can be typed or pasted. */
+export const cleanSearch = (s: string) => s.replace(/[<>]/g, "")
 const escapeText = (s: string) => s.replace(/</g, "&lt;").replace(/>/g, "&gt;")
 export const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 
@@ -45,37 +47,6 @@ export function plainToHtml(text: string): string {
     .filter(Boolean)
     .map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`)
     .join("")
-}
-
-function inline(s: string): string {
-  return escapeHtml(s)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>')
-}
-
-/** Turns simple Markdown (what Claude usually writes) into the formatting tags above. */
-export function markdownToHtml(md: string): string {
-  const lines = String(md ?? "").replace(/\r/g, "").split("\n")
-  const out: string[] = []
-  let list: "ul" | "ol" | null = null
-  let para: string[] = []
-  const flushPara = () => { if (para.length) { out.push(`<p>${para.map(inline).join("<br>")}</p>`); para = [] } }
-  const closeList = () => { if (list) { out.push(`</${list}>`); list = null } }
-  for (const raw of lines) {
-    const line = raw.trimEnd()
-    let m: RegExpExecArray | null
-    if (!line.trim()) { flushPara(); closeList(); continue }
-    if ((m = /^(#{1,6})\s+(.*)$/.exec(line))) { flushPara(); closeList(); out.push(`<h${m[1].length >= 3 ? 3 : 2}>${inline(m[2])}</h${m[1].length >= 3 ? 3 : 2}>`); continue }
-    if ((m = /^\s*[-*•]\s+(.*)$/.exec(line))) { flushPara(); if (list !== "ul") { closeList(); out.push("<ul>"); list = "ul" } out.push(`<li>${inline(m[1])}</li>`); continue }
-    if ((m = /^\s*\d+[.)]\s+(.*)$/.exec(line))) { flushPara(); if (list !== "ol") { closeList(); out.push("<ol>"); list = "ol" } out.push(`<li>${inline(m[1])}</li>`); continue }
-    if ((m = /^>\s?(.*)$/.exec(line))) { flushPara(); closeList(); out.push(`<blockquote>${inline(m[1])}</blockquote>`); continue }
-    closeList()
-    para.push(line)
-  }
-  flushPara(); closeList()
-  return sanitizeHtml(out.join(""))
 }
 
 /** Plain-text version of formatted text, for short previews. */

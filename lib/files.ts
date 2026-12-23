@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server"
+import { getFile, putFile } from "./db"
+import { FILE_REF } from "./types"
 import { parseDataUrl } from "./validate"
+
+/** The file's contents, whether it is stored on its own or (older data) inline. */
+export const resolveData = async (data: string) => (FILE_REF.test(data) ? ((await getFile(data))?.data ?? "") : data)
+/** Moves inline contents into their own record and returns what to keep in its place. */
+export const externalize = async (data: string, owner: string, shared: boolean) => (data.startsWith("data:") ? putFile({ data, owner, shared }) : data)
 
 /** Sends a stored data-URL file as a download. Only allow-listed types ever get here (see ALLOWED_MIMES). */
 export function fileDownload(data: string, name: string, inline = false): NextResponse {

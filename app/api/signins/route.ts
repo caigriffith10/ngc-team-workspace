@@ -1,0 +1,14 @@
+import { NextResponse } from "next/server"
+import { fail, guard } from "@/lib/session"
+import { readSignOuts } from "@/lib/signouts"
+
+// Admin only: what instructors entered on the sign-in form. Only these fields are passed on.
+export async function GET() {
+  const g = await guard(true)
+  if ("res" in g) return g.res
+  if (!process.env.VOLUNTEER_SHEET_URL) return fail("The instructor sign-in form isn't connected yet (VOLUNTEER_SHEET_URL).", 503)
+  const text = (v: unknown) => String(v ?? "").slice(0, 100)
+  return NextResponse.json((await readSignOuts()).slice(0, 500).map((r) => ({
+    date: text(r.date), name: text(r.name), grade: text(r.grade), role: text(r.role), timeIn: text(r.timeIn), timeOut: text(r.signOut),
+  })))
+}

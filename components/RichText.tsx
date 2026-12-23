@@ -11,10 +11,9 @@ function ToolBtn({ cmd, label, title, style, run, keep }: { cmd: string; label: 
  * A small Google-Docs-style editor: headings, bold/italic/underline, lists, quotes, links.
  * Everything it produces is cleaned again on the server before saving.
  */
-export default function RichText({ value, onChange, onImport, placeholder = "Start typing...", minHeight }: {
+export default function RichText({ value, onChange, placeholder = "Start typing...", minHeight }: {
   value: string
   onChange: (html: string) => void
-  onImport?: () => void
   placeholder?: string
   minHeight?: string
 }) {
@@ -82,7 +81,6 @@ export default function RichText({ value, onChange, onImport, placeholder = "Sta
         <ToolBtn run={run} keep={keep} cmd="removeFormat" label="Tx" title="Clear formatting" />
         <ToolBtn run={run} keep={keep} cmd="undo" label="↶" title="Undo" />
         <ToolBtn run={run} keep={keep} cmd="redo" label="↷" title="Redo" />
-        {onImport && <button type="button" className="rt-btn rt-claude" onMouseDown={keep} onClick={onImport}>Import from Claude</button>}
       </div>
       {linkOpen && (
         <div className="rt-link">

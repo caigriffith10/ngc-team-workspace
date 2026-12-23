@@ -5,17 +5,16 @@ import { useParams, useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import RichText from "@/components/RichText"
 import { api, send } from "@/lib/client"
-import { fmtSize, readPickedFile } from "@/lib/clientFiles"
-import { sanitizeHtml } from "@/lib/sanitize"
-import { useRoles } from "@/lib/useRoles"
-import { FILE_ACCEPT, GuideFile, MAX_FILE_BYTES, Me, PROGRAMS, programName, uid } from "@/lib/types"
+import { fmtSize, readPickedFile, uploadData } from "@/lib/clientFiles"
+import { cleanSearch, sanitizeHtml } from "@/lib/sanitize"
+import { ASSIGNABLE_ROLES, FILE_ACCEPT, GuideFile, MAX_FILE_BYTES, PublicAccount, PROGRAMS, programName, uid } from "@/lib/types"
 
 type G = { id: string; title: string; program: string; summary: string; html: string; files: (Omit<GuideFile, "data"> & { data?: string })[]; roles: string[]; assignedTo: string[]; authorId: string; authorName: string; updatedAt: string }
 
 type Person = { id: string; name: string; role: string }
 
 function AudiencePicker({ draft, setDraft, people }: { draft: G; setDraft: (g: G) => void; people: Person[] }) {
-  const { assignable } = useRoles()
+  const assignable = ASSIGNABLE_ROLES
   const [specific, setSpecific] = useState(draft.roles.length + draft.assignedTo.length > 0)
   const [query, setQuery] = useState("")
   const chosen = draft.assignedTo.map((id) => people.find((p) => p.id === id)).filter(Boolean) as Person[]
@@ -34,14 +33,14 @@ function AudiencePicker({ draft, setDraft, people }: { draft: G; setDraft: (g: G
       </select>
       {specific && (
         <div className="panel card-pad" style={{ gap: ".5rem", padding: "1rem" }}>
-          <p className="hint">Admins and Senior Leads always see every guide. {draft.roles.length + draft.assignedTo.length === 0 ? "Nothing picked yet, so right now only they can see it." : ""}</p>
+          <p className="hint">Admins always see every guide. {draft.roles.length + draft.assignedTo.length === 0 ? "Nothing picked yet, so right now only they can see it." : ""}</p>
           {assignable.map((r) => (
             <label key={r} className="chk-row">
               <input type="checkbox" checked={draft.roles.includes(r)} onChange={(e) => setDraft({ ...draft, roles: e.target.checked ? [...draft.roles, r] : draft.roles.filter((x) => x !== r) })} />
               Everyone with role: {r}
             </label>
           ))}
-          <input className="input" placeholder="Search people by name…" aria-label="Search people" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input className="input" placeholder="Search people by name…" aria-label="Search people" value={query} onChange={(e) => setQuery(cleanSearch(e.target.value))} />
           {chosen.length > 0 && (
             <div className="chips">
               {chosen.map((p) => <span key={p.id} className="chip blue">{p.name}<button aria-label={`Remove ${p.name}`} onClick={() => setDraft({ ...draft, assignedTo: draft.assignedTo.filter((x) => x !== p.id) })}>✕</button></span>)}
@@ -64,7 +63,7 @@ function AudiencePicker({ draft, setDraft, people }: { draft: G; setDraft: (g: G
 export default function GuidePage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
-  const [me, setMe] = useState<Me | null>(null)
+  const [me, setMe] = useState<PublicAccount | null>(null)
   const [guide, setGuide] = useState<G | null>(null)
   const [draft, setDraft] = useState<G | null>(null)
   const [error, setError] = useState("")
@@ -75,7 +74,7 @@ export default function GuidePage() {
   const [people, setPeople] = useState<Person[]>([])
 
   useEffect(() => {
-    api<Me>("/api/me").then(setMe).catch(() => {})
+    api<PublicAccount>("/api/me").then(setMe).catch(() => {})
     api<Person[]>("/api/people").then(setPeople).catch(() => {})
     api<G>(`/api/guides/${id}`).then((g) => {
       setGuide(g)
@@ -86,7 +85,7 @@ export default function GuidePage() {
   if (error && !guide) return <main className="dash-main"><p className="form-error">{error}</p><Link href="/dashboard/program-guides" className="btn-back">← Back to guides</Link></main>
   if (!guide || !me) return <main className="dash-main"><p className="muted">Loading...</p></main>
 
-  const canEdit = me.permissions.includes("editGuides")
+  const canEdit = me.role === "Admin"
   const canDelete = me.role === "Admin" || guide.authorId === me.id
 
   async function save() {
@@ -122,7 +121,8 @@ export default function GuidePage() {
     setFileErr("")
     try {
       const p = await readPickedFile(f)
-      setDraft({ ...draft, files: [...draft.files, { id: uid(), name: p.name, mime: p.mime, size: p.size, data: p.data }] })
+      const data = await uploadData(p.data)
+      setDraft((d) => d && { ...d, files: [...d.files, { id: uid(), name: p.name, mime: p.mime, size: p.size, data }] })
     } catch (x) { setFileErr((x as Error).message) }
   }
 
@@ -133,7 +133,7 @@ export default function GuidePage() {
         <div className="toolbar">
           <button className="btn-back" onClick={() => { if (confirm("Discard your changes?")) setDraft(null) }}>← Cancel</button>
           <div className="btn-row">
-            <button className="btn btn-outline" onClick={() => setDraft(null)}>Cancel</button>
+            <button className="btn btn-outline" onClick={() => { if (confirm("Discard your changes?")) setDraft(null) }}>Cancel</button>
             <button className="btn btn-green" onClick={save} disabled={busy}>{busy ? "Saving..." : "💾 Save guide"}</button>
           </div>
         </div>

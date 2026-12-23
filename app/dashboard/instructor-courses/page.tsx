@@ -31,7 +31,7 @@ export default function InstructorCourses() {
     <main className="dash-main wide">
       <div className="page-title">
         <div>
-          <h1>Instructor Courses</h1>
+          <h1>Training</h1>
           <p>{isAdmin ? "Build courses, review submissions and keep track of everyone's progress." : "Your training courses. Finish them to be ready for class."}</p>
         </div>
       </div>

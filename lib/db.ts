@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { encryptPassword } from "./crypto"
-import { Account, Completion, Course, Guide, Notice, Redo, Report, RoleDef, ScheduleDay, ServiceData, emptyService, uid } from "./types"
+import { hashPassword } from "./crypto"
+import { merge } from "./merge"
+import { FILE_REF, Account, Completion, Course, Guide, Problem, Redo, ScheduleDay, ServiceData, emptyService, uid } from "./types"
 
 /*
  * Storage. Two modes, same data shape:
@@ -10,25 +12,21 @@ import { Account, Completion, Course, Guide, Notice, Redo, Report, RoleDef, Sche
  * Only this file knows which one is in use.
  *
  * readDB("accounts", "guides") loads just those parts (faster, and avoids pulling every uploaded file);
- * await readDB() loads everything except the (large) reports. await writeDB(db) saves only the parts that changed since they were read.
+ * await writeDB(db) saves only the parts that changed since they were read.
  */
 export type DB = {
   accounts: Account[]
   courses: Course[]
   completions: Completion[]
-  attendance: unknown[] // old in-app attendance records. Kept so nothing is lost, no longer used.
   redos: Redo[]
   guides: Guide[]
   schedule: ScheduleDay[]
-  customRoles: RoleDef[]
   /** Failed-login counters (see app/api/login). Keys look like ip:1.2.3.4 or user:name. */
   throttle: Record<string, { count: number; resetAt: number }>
-  /** Service hours + attendance tracker: sheet link, cutoffs, requests, admin changes (see ServiceData). */
+  /** Check-ins, absences and hour adjustments. */
   service: ServiceData
-  /** Problems and concerns people sent in. Admin-only. */
-  reports: Report[]
-  /** "Something changed for you" lines shown in the notifications dropdown. */
-  notifications: Notice[]
+  /** Technical problems people sent in. Admin-only. */
+  problems: Problem[]
 }
 
 function seed(): DB {
@@ -40,7 +38,7 @@ function seed(): DB {
     throw new Error("Set ADMIN_INITIAL_PASSWORD to a new password of at least 10 characters before the first visit (see HOW-TO-RUN.txt).")
   }
   const mk = (name: string, username: string, role: Account["role"], pw: string): Account => ({
-    id: uid(), name, username, email: "", role, password: encryptPassword(pw), createdAt: now,
+    id: uid(), name, username, email: "", role, password: hashPassword(pw), createdAt: now,
   })
   const sampleCourse: Course = {
     id: uid(), title: "Volunteer Basics (sample)", type: "Volunteer Basics", program: "",
@@ -64,21 +62,16 @@ function seed(): DB {
       // Demo logins so every role can be tried on your own computer. Never created on a hosted database.
       ...(databaseUrl() ? [] : [
         mk("Demo Volunteer", "volunteer", "Volunteer", "ngc-volunteer"),
-        mk("Demo Officer", "officer", "Officer", "ngc-officer"),
-        mk("Demo Senior Lead", "seniorlead", "Senior Lead", "ngc-seniorlead"),
       ]),
     ],
     courses: [sampleCourse],
     completions: [],
-    attendance: [],
     redos: [],
     guides: [],
     schedule: [],
-    customRoles: [],
     throttle: {},
     service: emptyService(),
-    reports: [],
-    notifications: [],
+    problems: [],
   }
 }
 
@@ -122,22 +115,21 @@ function migrate(db: any): any {
     x.deniedBy ??= null
     x.denyNote ??= ""
   }
-  for (const r of (db.reports ?? []) as any[]) { r.incidentTime ??= ""; r.device ??= ""; r.frequency ??= ""; r.ngcRelated ??= false
-    if (r.status === undefined) { r.status = r.reviewed ? "dismissed" : "new"; r.statusAt = r.reviewedAt ?? null; r.statusByName = r.reviewedByName ?? ""; delete r.reviewed; delete r.reviewedAt; delete r.reviewedByName } }
+  // Older versions had more roles: everyone who isn't the admin is now a Volunteer.
+  for (const a of db.accounts ?? []) if (a.role !== "Admin") a.role = "Volunteer"
   if ("service" in db) {
-    db.service = { ...emptyService(), ...(db.service ?? {}) }
-    db.service.attSettings = { ...emptyService().attSettings, ...(db.service.attSettings ?? {}) }
-    delete (db.service as any).cutoffs // per-day cutoffs were replaced by one standing cutoff time
-    for (const p of db.service.proposals) { p.reason ??= ""; p.details ??= []; p.userName ??= "" }
-    db.service.proposals = db.service.proposals.filter((p: any) => p.kind !== "attendance") // attendance custom days were removed
-    for (const p of db.service.proposals as any[]) delete p.kind
-    for (const o of db.service.attOverrides as any[]) delete o.title
-    for (const o of db.service.attOverrides) if (o.status === "excused") o.status = "absent" // the Excused option was removed
+    // Older records stay in storage. Ones that counted are carried over once: approved hour requests and admin-marked days.
+    const s = { ...emptyService(), ...(db.service ?? {}) } as any
+    for (const r of s.requests ?? []) if (r.status === "approved") s.entries.push({ id: r.id, userId: r.userId, date: r.date, minutes: r.approvedMinutes ?? r.minutes, note: `Approved missing-hours request: ${r.desc}`.slice(0, 500), byName: r.decidedByName || "Admin", createdAt: r.decidedAt ?? r.createdAt })
+    if (s.requests) s.requests = s.requests.filter((r: any) => r.status !== "approved")
+    for (const o of s.attOverrides ?? []) if (o.status === "present") s.checkins.push({ id: `${o.userId}|${o.date}`, userId: o.userId, date: o.date, minutes: 0, byName: o.byName, at: o.at })
+    delete s.attOverrides
+    db.service = s
   }
   return db
 }
 
-const KEYS = ["accounts", "courses", "completions", "attendance", "redos", "guides", "schedule", "customRoles", "throttle", "service", "reports", "notifications"] as const satisfies readonly (keyof DB)[]
+const KEYS = ["accounts", "courses", "completions", "redos", "guides", "schedule", "throttle", "service", "problems"] as const satisfies readonly (keyof DB)[]
 type Key = (typeof KEYS)[number]
 
 /** What each loaded object looked like when it was read, so writeDB can save only what changed. */
@@ -199,8 +191,7 @@ function fileWrite(db: unknown) {
 export function readDB(): Promise<DB>
 export function readDB<K extends Key>(...keys: K[]): Promise<Pick<DB, K>>
 export async function readDB(...keys: Key[]): Promise<any> {
-  // A bare readDB() loads everything except reports (they carry photos and are admin-only): ask for them with readDB("reports").
-  const want: readonly Key[] = keys.length ? keys : KEYS.filter((k) => k !== "reports")
+  const want: readonly Key[] = keys.length ? keys : KEYS
   const raw = databaseUrl() || querier ? await pgRead(want) : fileRead()
   const db: Record<string, unknown> = {}
   for (const k of want) db[k] = raw[k] ?? (k === "throttle" ? {} : k === "service" ? emptyService() : [])
@@ -209,20 +200,61 @@ export async function readDB(...keys: Key[]): Promise<any> {
   return db
 }
 
-/** Saves what changed. Pass the object you got from readDB. */
+/** Saves what changed. Pass the object you got from readDB; it is updated to what was actually stored. */
 export async function writeDB(db: Partial<DB>) {
   const before = loaded.get(db) ?? {}
-  const changed: Record<string, unknown> = {}
-  for (const k of KEYS) {
-    if (!(k in before)) continue
-    if (JSON.stringify(db[k]) !== before[k]) changed[k] = db[k]
-  }
-  if (Object.keys(changed).length === 0) return
+  const changed = KEYS.filter((k) => k in before && JSON.stringify(db[k]) !== before[k])
+  if (changed.length === 0) return
+  // Someone else may have saved since we read, so our changes are merged into what is stored now.
+  const combine = (k: Key, stored: unknown) => merge(JSON.parse(before[k]!), db[k], migrate({ [k]: stored })[k])
+  const keep = (k: Key, value: unknown) => { (db as Record<string, unknown>)[k] = value; before[k] = JSON.stringify(value) }
   if (databaseUrl() || querier) {
-    await query("insert into kv (key, value) select key, value from jsonb_each($1::jsonb) on conflict (key) do update set value = excluded.value", [JSON.stringify(changed)])
+    // shortcut: each part is saved on its own, not all in one transaction; use a real transaction if parts must never disagree.
+    for (const k of changed) keep(k, await pgSave(k, db[k], combine))
   } else {
-    const all = fileRead()
-    fileWrite({ ...all, ...changed })
+    const all = fileRead() // no await from here to fileWrite, so nothing can save in between
+    for (const k of changed) { const value = k in all ? combine(k, all[k]) : db[k]; all[k] = value; keep(k, value) }
+    fileWrite(all)
   }
-  for (const k of Object.keys(changed)) before[k as Key] = JSON.stringify(changed[k])
+}
+
+/** Saves one part only if it is still what we just looked at (md5 of the stored text); otherwise looks again. */
+async function pgSave(key: Key, mine: unknown, combine: (k: Key, stored: unknown) => unknown): Promise<unknown> {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const [row] = await query("select value, md5(value::text) as hash from kv where key = $1", [key])
+    const value = row ? combine(key, row.value) : mine
+    const saved = row
+      ? await query("update kv set value = $2::jsonb where key = $1 and md5(value::text) = $3 returning key", [key, JSON.stringify(value), row.hash])
+      : await query("insert into kv (key, value) values ($1, $2::jsonb) on conflict (key) do nothing returning key", [key, JSON.stringify(value)])
+    if (saved.length) return value
+    await new Promise((r) => setTimeout(r, Math.random() * 20 * (attempt + 1)))
+  }
+  throw new Error("The database is busy. Try again.")
+}
+
+// ---------- uploaded files: one record each, loaded only when asked for ----------
+export type StoredFile = { data: string; owner: string; shared: boolean /* course or guide content, not someone's private upload */ }
+const fileId = (ref: string) => (FILE_REF.test(ref) ? ref.slice(5) : "")
+const filePath = (id: string) => path.join(process.cwd(), "data", "files", `${id}.json`)
+
+// shortcut: files that stop being used (replaced, or their course deleted) are kept, except report attachments; add a sweep if storage gets large.
+export async function putFile(file: StoredFile): Promise<string> {
+  const id = randomUUID()
+  if (databaseUrl() || querier) await query("insert into kv (key, value) values ($1, $2::jsonb) on conflict (key) do nothing returning key", [`file:${id}`, JSON.stringify(file)])
+  else { fs.mkdirSync(path.dirname(filePath(id)), { recursive: true }); fs.writeFileSync(filePath(id), JSON.stringify(file)) }
+  return `file:${id}`
+}
+
+export async function getFile(ref: string): Promise<StoredFile | null> {
+  const id = fileId(ref)
+  if (!id) return null
+  if (databaseUrl() || querier) return ((await query("select value from kv where key = $1", [ref]))[0]?.value as StoredFile) ?? null
+  return fs.existsSync(filePath(id)) ? JSON.parse(fs.readFileSync(filePath(id), "utf8")) : null
+}
+
+export async function deleteFile(ref: string) {
+  const id = fileId(ref)
+  if (!id) return
+  if (databaseUrl() || querier) await query("delete from kv where key = $1", [ref])
+  else fs.rmSync(filePath(id), { force: true })
 }

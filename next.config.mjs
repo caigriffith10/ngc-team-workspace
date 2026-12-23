@@ -35,8 +35,6 @@ const nextConfig = {
   devIndicators: false, // hides the little Next.js circle in the bottom-left corner
   poweredByHeader: false,
   turbopack: { root: here }, // this folder is the project, even if a stray package-lock.json sits in a parent folder
-  // The Claude skill zips are read from disk by /api/skills/[name]; make sure Vercel ships them with that function.
-  outputFileTracingIncludes: { "/api/skills/[name]": ["./skills/*.zip"] },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }]
   },

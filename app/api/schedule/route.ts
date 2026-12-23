@@ -18,7 +18,8 @@ export async function PUT(request: Request) {
   // A bad request must never wipe the schedule.
   if (!Array.isArray(body?.days)) return fail("Bad request.")
   const db = await readDB("schedule")
-  db.schedule = sanitizeSchedule(body?.days)
+  db.schedule = sanitizeSchedule(body.days)
+  if (db.schedule.length !== body.days.length) return fail("Every day needs a date (500 days at most). Nothing was saved.")
   await writeDB(db)
   return NextResponse.json(db.schedule)
 }

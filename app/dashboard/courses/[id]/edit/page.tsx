@@ -4,15 +4,12 @@ import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { BlockView, LearnerState, Answers, Responses, Uploads } from "@/components/CourseBlocks"
-import ImportModal from "@/components/ImportModal"
 import RichText from "@/components/RichText"
 import { PublishPill } from "@/components/StatusPill"
 import { api, send } from "@/lib/client"
-import { fmtSize, readPickedFile } from "@/lib/clientFiles"
-import { htmlToText } from "@/lib/sanitize"
-import { useRoles } from "@/lib/useRoles"
-import type { ParsedLesson } from "@/lib/validate"
-import { Block, Course, CoursePage, FILE_ACCEPT, MAX_FILE_BYTES, PASS_PERCENT, PROGRAMS, Question, uid } from "@/lib/types"
+import { fmtSize, readPickedFile, uploadData } from "@/lib/clientFiles"
+import { cleanSearch, htmlToText } from "@/lib/sanitize"
+import { ASSIGNABLE_ROLES, CATEGORIES, Block, Course, CoursePage, FILE_ACCEPT, MAX_FILE_BYTES, PASS_PERCENT, PROGRAMS, Question, uid } from "@/lib/types"
 import { youtubeEmbedUrl } from "@/lib/video"
 
 type Person = { id: string; name: string; role: string }
@@ -78,8 +75,7 @@ export default function CourseBuilder() {
   const router = useRouter()
   const [course, setCourse] = useState<Course | null>(null)
   const [people, setPeople] = useState<Person[]>([])
-  const { assignable } = useRoles()
-  const [importNote, setImportNote] = useState("")
+  const assignable = ASSIGNABLE_ROLES
   const [sel, setSel] = useState(0)
   const [selBlock, setSelBlock] = useState<string | null>(null)
   const [mode, setMode] = useState<"edit" | "preview">("edit")
@@ -87,11 +83,11 @@ export default function CourseBuilder() {
   const [status, setStatus] = useState("")
   const [error, setError] = useState("")
   const [insertAt, setInsertAt] = useState<number | null>(null)
-  const [importKind, setImportKind] = useState<null | { kind: "lesson" } | { kind: "quiz"; blockId: string } | { kind: "text"; blockId: string }>(null)
   const [armed, setArmed] = useState<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
   const drag = useRef<{ kind: "block" | "page"; from: number } | null>(null)
   const saveRef = useRef<() => void>(() => {})
+  const edits = useRef(0) // counts changes, so a save can tell whether more typing happened while it ran
 
   useEffect(() => {
     api<Course>(`/api/courses/${id}`).then(setCourse).catch((e) => setError(e.message))
@@ -112,6 +108,7 @@ export default function CourseBuilder() {
   }, [])
 
   function edit(fn: (c: Course) => void) {
+    edits.current++
     setCourse((prev) => { if (!prev) return prev; const next = structuredClone(prev); fn(next); return next })
     setDirty(true)
   }
@@ -121,8 +118,15 @@ export default function CourseBuilder() {
     if (!target) return false
     setStatus("Saving...")
     setError("")
+    const at = edits.current
     try {
       const saved = await api<Course>(`/api/courses/${id}`, send("PUT", target))
+      if (edits.current !== at) {
+        // Keep what was typed meanwhile; only take the new version stamp so the next save is accepted.
+        setCourse((prev) => prev && { ...prev, updatedAt: saved.updatedAt, published: target.published })
+        setStatus("")
+        return false
+      }
       setCourse(saved)
       setSel((s) => Math.min(s, saved.pages.length - 1))
       setDirty(false)
@@ -177,34 +181,6 @@ export default function CourseBuilder() {
   async function openAsLearner() { if (await save()) router.push(`/dashboard/courses/${id}`) }
   function goBack(e: React.MouseEvent) { if (dirty && !confirm("You have unsaved changes. Leave without saving?")) e.preventDefault() }
 
-  function applyLesson(l: ParsedLesson) {
-    const blank = course!.pages.length === 1 && course!.pages[0].blocks.length === 0
-    const s = l.settings
-    edit((c) => {
-      if (blank) c.pages = l.pages // brand-new course: the import replaces the empty first page
-      else c.pages.splice(pi + 1, 0, ...l.pages)
-      if (c.title === "Untitled course" && l.title) c.title = l.title
-      if (!c.description && l.description) c.description = l.description
-      if (s.program !== undefined) c.program = s.program
-      if (s.estMinutes !== undefined) c.estMinutes = s.estMinutes
-      if (s.minMinutes !== undefined) c.minMinutes = s.minMinutes
-      if (s.roles) c.roles = [...new Set([...c.roles, ...s.roles.filter((r) => assignable.includes(r))])]
-      if (s.people) {
-        const ids = s.people.map((n) => people.find((p) => p.name.trim().toLowerCase() === n.trim().toLowerCase())?.id).filter(Boolean) as string[]
-        c.assignedTo = [...new Set([...c.assignedTo, ...ids])]
-      }
-      if (s.published !== undefined) c.published = s.published
-    })
-    const missed = (s.people ?? []).filter((n) => !people.some((p) => p.name.trim().toLowerCase() === n.trim().toLowerCase()))
-    const badRoles = (s.roles ?? []).filter((r) => !assignable.includes(r))
-    setImportNote([missed.length ? `No account found for: ${missed.join(", ")}.` : "", badRoles.length ? `Unknown role(s): ${badRoles.join(", ")}.` : ""].filter(Boolean).join(" "))
-    setSel(blank ? 0 : pi + 1); setSelBlock(null); setImportKind(null)
-  }
-  function applyText(blockId: string, html: string) {
-    edit((c) => { for (const p of c.pages) for (const b of p.blocks) if (b.id === blockId && b.type === "text") b.html = b.html + html })
-    setImportKind(null)
-  }
-
   const minOn = course.minMinutes !== null
   const minChoices = [5, 10, 15, 20, 25, 30, 45, 60, 90, 120]
   if (course.minMinutes && !minChoices.includes(course.minMinutes)) minChoices.push(course.minMinutes)
@@ -229,7 +205,6 @@ export default function CourseBuilder() {
 
       <main className="dash-main wide">
         {error && <p className="form-error">{error}</p>}
-        {importNote && <p className="form-error">{importNote}</p>}
 
         <div className="bld">
           {/* ---------- Left: pages ---------- */}
@@ -300,7 +275,7 @@ export default function CourseBuilder() {
                       </div>
                       {selBlock === b.id ? (
                         <div className="blk-body">
-                          <BlockEditor block={b} onChange={(p) => patchBlock(bi, p)} onImportText={() => setImportKind({ kind: "text", blockId: b.id })} onImportQuiz={() => setImportKind({ kind: "quiz", blockId: b.id })} />
+                          <BlockEditor block={b} onChange={(p) => patchBlock(bi, p)} />
                         </div>
                       ) : (
                         <div className="blk-view">
@@ -366,7 +341,12 @@ export default function CourseBuilder() {
                   {PROGRAMS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               </div>
-              <div className="field"><label htmlFor="ctype">Course type</label><input id="ctype" className="input" placeholder="Volunteer Basics" value={course.type} onChange={(e) => edit((c) => { c.type = e.target.value })} /></div>
+              <div className="field"><label htmlFor="ctype">Category</label>
+                <select id="ctype" className="input" value={course.type} onChange={(e) => edit((c) => { c.type = e.target.value })}>
+                  {!CATEGORIES.includes(course.type) && <option value={course.type}>{course.type || "Pick a category"}</option>}
+                  {CATEGORIES.map((x) => <option key={x}>{x}</option>)}
+                </select>
+              </div>
               <div className="field"><label htmlFor="cdesc">Description</label><textarea id="cdesc" className="input" rows={3} value={course.description} onChange={(e) => edit((c) => { c.description = e.target.value })} /></div>
             </div>
 
@@ -396,24 +376,9 @@ export default function CourseBuilder() {
 
             <AudiencePanel course={course} people={people} edit={edit} />
 
-            <div className="side-sec">
-              <h3>Claude</h3>
-              <button className="btn btn-outline btn-sm" onClick={() => setImportKind({ kind: "lesson" })}>✨ Import lesson from Claude</button>
-              <p className="hint">Adds the imported pages after the current page.</p>
-            </div>
           </aside>
         </div>
       </main>
-
-      {importKind?.kind === "lesson" && <ImportModal kind="lesson" onClose={() => setImportKind(null)} onLesson={applyLesson} />}
-      {importKind?.kind === "text" && <ImportModal kind="lesson" onClose={() => setImportKind(null)} onLesson={applyLesson} onText={(html) => applyText(importKind.blockId, html)} />}
-      {importKind?.kind === "quiz" && (
-        <ImportModal kind="quiz" onClose={() => setImportKind(null)} onQuestions={(qs) => {
-          const blockId = importKind.blockId
-          edit((c) => { for (const p of c.pages) for (const b of p.blocks) if (b.id === blockId && b.type === "quiz") b.questions = [...b.questions.filter((x) => x.question.trim()), ...qs] })
-          setImportKind(null)
-        }} />
-      )}
     </>
   )
 }
@@ -452,7 +417,7 @@ function AudiencePanel({ course, people, edit }: { course: Course; people: Perso
   const chosen = course.assignedTo.map((id) => people.find((p) => p.id === id)).filter(Boolean) as Person[]
   const matches = people.filter((p) => !course.assignedTo.includes(p.id) && (!query.trim() || p.name.toLowerCase().includes(query.trim().toLowerCase()))).slice(0, 40)
   const targeted = course.roles.length > 0 || course.assignedTo.length > 0
-  const { assignable } = useRoles()
+  const assignable = ASSIGNABLE_ROLES
   return (
     <div className="side-sec">
       <h3>Who takes this course</h3>
@@ -465,7 +430,7 @@ function AudiencePanel({ course, people, edit }: { course: Course; people: Perso
       ))}
       <div className="field" style={{ marginTop: ".4rem" }}>
         <label htmlFor="who">Assign to individual people</label>
-        <input id="who" className="input" placeholder="Search by name…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input id="who" className="input" placeholder="Search by name…" value={query} onChange={(e) => setQuery(cleanSearch(e.target.value))} />
       </div>
       {chosen.length > 0 && (
         <div className="chips">
@@ -484,24 +449,24 @@ function AudiencePanel({ course, people, edit }: { course: Course; people: Perso
   )
 }
 
-function BlockEditor({ block, onChange, onImportText, onImportQuiz }: { block: Block; onChange: (p: Partial<Block>) => void; onImportText: () => void; onImportQuiz: () => void }) {
+function BlockEditor({ block, onChange }: { block: Block; onChange: (p: Partial<Block>) => void }) {
   const [err, setErr] = useState("")
 
-  if (block.type === "text") return <RichText value={block.html} onChange={(html) => onChange({ html })} onImport={onImportText} placeholder="Type here, like in a document…" />
+  if (block.type === "text") return <RichText value={block.html} onChange={(html) => onChange({ html })} placeholder="Type here, like in a document…" />
 
   if (block.type === "image") {
     const pickImg = async (e: React.ChangeEvent<HTMLInputElement>) => {
       const f = e.target.files?.[0]; e.target.value = ""
       if (!f) return
       setErr("")
-      try { onChange({ src: await imageToDataUrl(f) }) } catch (x) { setErr((x as Error).message) }
+      try { onChange({ src: `/api/files/${(await uploadData(await imageToDataUrl(f))).slice(5)}` }) } catch (x) { setErr((x as Error).message) }
     }
     return (
       <>
         <div className="btn-row">
           <input type="file" accept="image/*" onChange={pickImg} aria-label="Choose an image" />
           <span className="muted" style={{ fontSize: ".85rem" }}>or</span>
-          <input className="input" style={{ flex: 1, minWidth: "14rem" }} placeholder="Paste an https:// image link" value={block.src.startsWith("data:") ? "" : block.src} onChange={(e) => onChange({ src: e.target.value })} />
+          <input className="input" style={{ flex: 1, minWidth: "14rem" }} placeholder="Paste an https:// image link" value={block.src.startsWith("data:") || block.src.startsWith("/api/files/") ? "" : block.src} onChange={(e) => onChange({ src: e.target.value })} />
         </div>
         {err && <p className="form-error">{err}</p>}
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -528,7 +493,7 @@ function BlockEditor({ block, onChange, onImportText, onImportQuiz }: { block: B
       const f = e.target.files?.[0]; e.target.value = ""
       if (!f) return
       setErr("")
-      try { const p = await readPickedFile(f); onChange({ name: p.name, mime: p.mime, size: p.size, data: p.data }) } catch (x) { setErr((x as Error).message) }
+      try { const p = await readPickedFile(f); onChange({ name: p.name, mime: p.mime, size: p.size, data: await uploadData(p.data) }) } catch (x) { setErr((x as Error).message) }
     }
     return (
       <>
@@ -560,10 +525,10 @@ function BlockEditor({ block, onChange, onImportText, onImportQuiz }: { block: B
     )
   }
 
-  return <QuizEditor block={block} onChange={onChange} onImport={onImportQuiz} />
+  return <QuizEditor block={block} onChange={onChange} />
 }
 
-function QuizEditor({ block, onChange, onImport }: { block: Extract<Block, { type: "quiz" }>; onChange: (p: Partial<Block>) => void; onImport: () => void }) {
+function QuizEditor({ block, onChange }: { block: Extract<Block, { type: "quiz" }>; onChange: (p: Partial<Block>) => void }) {
   const setQ = (qi: number, fn: (q: Question) => void) => {
     const questions = structuredClone(block.questions)
     fn(questions[qi])
@@ -614,7 +579,6 @@ function QuizEditor({ block, onChange, onImport }: { block: Extract<Block, { typ
       ))}
       <div className="btn-row">
         <button className="btn btn-outline btn-sm" onClick={() => onChange({ questions: [...block.questions, newQuestion()] })}>＋ Add question</button>
-        <button className="btn btn-outline btn-sm" onClick={onImport}>✨ Import from Claude</button>
       </div>
       <span className="hint">Incomplete questions (no text, fewer than 2 options, or no correct answer ticked) are removed when you save.</span>
     </>

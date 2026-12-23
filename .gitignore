@@ -5,3 +5,5 @@ next-env.d.ts
 data/
 
 neon-import.sql
+
+.test-build

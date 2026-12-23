@@ -3,13 +3,10 @@
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
-import ImportModal from "@/components/ImportModal"
 import { PublishPill } from "@/components/StatusPill"
 import { fmtEst } from "@/lib/status"
-import { useRoles } from "@/lib/useRoles"
-import type { ParsedLesson } from "@/lib/validate"
 import { api, send } from "@/lib/client"
-import { Course, programName } from "@/lib/types"
+import { programName } from "@/lib/types"
 
 type Summary = {
   id: string; title: string; type: string; program: string; estMinutes: number | null; minMinutes: number | null; published: boolean
@@ -21,33 +18,16 @@ export default function CoursesList() {
   const [courses, setCourses] = useState<Summary[] | null>(null)
   const [error, setError] = useState("")
   const [creating, setCreating] = useState(false)
-  const [importing, setImporting] = useState(false)
 
   const load = () => api<Summary[]>("/api/courses").then(setCourses).catch((e) => setError(e.message))
   useEffect(() => { load() }, [])
 
-  const { assignable } = useRoles()
 
-  async function create(lesson?: ParsedLesson) {
+  async function create() {
     setCreating(true)
     setError("")
     try {
       const { id } = await api<{ id: string }>("/api/courses", send("POST"))
-      if (lesson) {
-        const fresh = await api<Course>(`/api/courses/${id}`)
-        const s = lesson.settings
-        const people = s.people?.length ? await api<{ id: string; name: string }[]>("/api/people").catch(() => []) : []
-        const ids = (s.people ?? []).map((n) => people.find((p) => p.name.trim().toLowerCase() === n.trim().toLowerCase())?.id).filter(Boolean) as string[]
-        await api(`/api/courses/${id}`, send("PUT", {
-          ...fresh, title: lesson.title || fresh.title, description: lesson.description, pages: lesson.pages,
-          ...(s.program !== undefined && { program: s.program }),
-          ...(s.estMinutes !== undefined && { estMinutes: s.estMinutes }),
-          ...(s.minMinutes !== undefined && { minMinutes: s.minMinutes }),
-          ...(s.published !== undefined && { published: s.published }),
-          roles: (s.roles ?? []).filter((r) => assignable.includes(r)),
-          assignedTo: ids,
-        }))
-      }
       router.push(`/dashboard/courses/${id}/edit`)
     } catch (e) {
       setError((e as Error).message)
@@ -81,8 +61,7 @@ export default function CoursesList() {
       <div className="toolbar">
         <p style={{ margin: 0 }} className="muted">Build a course, choose who takes it, then publish it.</p>
         <div className="btn-row">
-          <button className="btn btn-outline" onClick={() => setImporting(true)} disabled={creating}>✨ Import lesson from Claude</button>
-          <button className="btn btn-green" onClick={() => create()} disabled={creating}>{creating ? "Creating..." : "＋ Create course"}</button>
+          <button className="btn btn-green" onClick={() => void create()} disabled={creating}>{creating ? "Creating..." : "＋ Create course"}</button>
         </div>
       </div>
       {error && <p className="form-error">{error}</p>}
@@ -118,7 +97,6 @@ export default function CoursesList() {
         ))}
       </div>
 
-      {importing && <ImportModal kind="lesson" onClose={() => setImporting(false)} onLesson={(l) => { setImporting(false); void create(l) }} />}
     </div>
   )
 }

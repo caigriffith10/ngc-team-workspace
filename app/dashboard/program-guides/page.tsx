@@ -4,20 +4,20 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { api, send } from "@/lib/client"
-import { Me, PROGRAMS, programName } from "@/lib/types"
+import { PublicAccount, PROGRAMS, programName } from "@/lib/types"
 
 type GuideLite = { id: string; title: string; program: string; summary: string; authorName: string; updatedAt: string; fileCount: number; restricted?: boolean }
 
 export default function ProgramGuides() {
   const router = useRouter()
-  const [me, setMe] = useState<Me | null>(null)
+  const [me, setMe] = useState<PublicAccount | null>(null)
   const [guides, setGuides] = useState<GuideLite[] | null>(null)
   const [filter, setFilter] = useState<string>("all")
   const [error, setError] = useState("")
   const [creating, setCreating] = useState(false)
 
   useEffect(() => {
-    api<Me>("/api/me").then(setMe).catch(() => {})
+    api<PublicAccount>("/api/me").then(setMe).catch(() => {})
     api<GuideLite[]>("/api/guides").then(setGuides).catch((e) => setError(e.message))
     const want = new URLSearchParams(window.location.search).get("program")
     if (want && (PROGRAMS.some((p) => p.id === want) || want === "general")) setFilter(want)
@@ -31,7 +31,7 @@ export default function ProgramGuides() {
     } catch (e) { setError((e as Error).message); setCreating(false) }
   }
 
-  const canEdit = !!me && me.permissions.includes("editGuides")
+  const canEdit = !!me && me.role === "Admin"
   const shown = (guides ?? []).filter((g) => filter === "all" || (filter === "general" ? g.program === "" : g.program === filter))
 
   return (

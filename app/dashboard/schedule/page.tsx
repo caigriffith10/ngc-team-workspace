@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import ScheduleEditor from "@/components/ScheduleEditor"
 import { Pill } from "@/components/StatusPill"
 import { api } from "@/lib/client"
-import { ABSENT_FORM_URL } from "@/lib/contact"
+import Link from "next/link"
 import { PublicAccount, ScheduleDay } from "@/lib/types"
 
 const todayET = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date())
@@ -48,12 +48,13 @@ export default function SchedulePage() {
           <div className="sched-title">
             <strong>{d.title || "Class day"}</strong>
             {isToday && <Pill tone="blue">Today</Pill>}
+            {d.cancelled && <Pill tone="red">Cancelled</Pill>}
           </div>
           <p className="muted sched-meta">{[timeRange(d), d.location].filter(Boolean).join(" · ") || "Time and place to be announced"}</p>
           {d.notes && <p className="sched-notes">{d.notes}</p>}
-          {!locked && (
+          {!locked && !d.cancelled && me.role !== "Admin" && (
             <div className="sched-actions">
-              <a className="btn btn-danger btn-sm" href={ABSENT_FORM_URL} target="_blank" rel="noopener noreferrer">Mark absent</a>
+              <Link className="btn btn-outline btn-sm" href="/dashboard/attendance">Report absence</Link>
             </div>
           )}
         </div>
@@ -66,9 +67,8 @@ export default function SchedulePage() {
       <div className="page-title">
         <div>
           <h1>Schedule</h1>
-          <p>Every class day. Can&apos;t make one? Use Mark absent.</p>
+          <p>Every class date. Can&apos;t make one? Report it under Attendance.</p>
         </div>
-        <a className="btn btn-danger" href={ABSENT_FORM_URL} target="_blank" rel="noopener noreferrer">Mark Absent</a>
       </div>
 
       {isAdmin && (
@@ -86,7 +86,7 @@ export default function SchedulePage() {
           {days.length === 0 && (
             <div className="panel card-pad" style={{ padding: "2rem", textAlign: "center", alignItems: "center" }}>
               <strong>No days on the schedule yet</strong>
-              <span className="muted">{isAdmin ? "Open “Edit schedule” to add days or import them from Claude." : "An admin will add the class days soon."}</span>
+              <span className="muted">{isAdmin ? "Open “Edit schedule” to add class days." : "An admin will add the class days soon."}</span>
             </div>
           )}
           <div className="sched-list">{upcoming.map((d) => row(d, false))}</div>
