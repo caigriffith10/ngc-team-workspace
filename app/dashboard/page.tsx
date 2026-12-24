@@ -17,9 +17,8 @@ export default function DashboardHome() {
 
   useEffect(() => {
     ;(async () => {
-      const me = await api<PublicAccount>("/api/me")
-      const [att, courses, done, redos] = await Promise.all([
-        api<Att>("/api/attendance"), api<Summary[]>("/api/courses"), api<CompletionSummary[]>("/api/completions"), api<Redo[]>("/api/redos"),
+      const [me, att, courses, done, redos] = await Promise.all([
+        api<PublicAccount>("/api/me"), api<Att>("/api/attendance"), api<Summary[]>("/api/courses"), api<CompletionSummary[]>("/api/completions"), api<Redo[]>("/api/redos"),
       ])
       setD({ me, att, courses, done, redos })
     })().catch((e) => setError((e as Error).message))

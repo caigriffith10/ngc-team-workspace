@@ -162,7 +162,8 @@ function databaseUrl() {
 async function pgRead(keys: readonly Key[]): Promise<Record<string, unknown>> {
   const fetchRows = () => query("select key, value from kv where key in (select jsonb_array_elements_text($1::jsonb))", [JSON.stringify(keys)])
   let rows = await fetchRows()
-  if (!(await query("select 1 from kv where key = 'accounts'")).length) {
+  // Look again only when the accounts row didn't come back, so nearly every request saves a database trip.
+  if (!rows.some((r) => r.key === "accounts") && !(await query("select 1 from kv where key = 'accounts'")).length) {
     // Brand-new database: create the admin and the sample course. "do nothing" keeps two first visits from clobbering each other.
     await query("insert into kv (key, value) select key, value from jsonb_each($1::jsonb) on conflict (key) do nothing", [JSON.stringify(seed())])
     rows = await fetchRows()

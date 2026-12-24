@@ -16,7 +16,9 @@ const { nameKey } = require("../.test-build/username")
 function fakeDb(data) {
   const kv = new Map(Object.entries(data).map(([k, v]) => [k, JSON.stringify(v)]))
   const md5 = (s) => createHash("md5").update(s).digest("hex")
+  const sent = []
   _setQueryForTests(async (sql, p = []) => {
+    sent.push(sql)
     if (sql.startsWith("create")) return []
     if (sql.startsWith("select 1")) return [1]
     if (sql.startsWith("select key")) return JSON.parse(p[0]).filter((k) => kv.has(k)).map((key) => ({ key, value: JSON.parse(kv.get(key)) }))
@@ -28,7 +30,14 @@ function fakeDb(data) {
     if (sql.startsWith("insert")) { if (old !== undefined) return []; kv.set(p[0], p[1]); return [1] }
     throw new Error("unexpected query " + sql)
   })
+  return sent
 }
+
+test("reading accounts costs one database trip once the database exists", async () => {
+  const sent = fakeDb({ accounts: [{ id: "a", role: "Admin", root: true }] })
+  await readDB("accounts")
+  assert.strictEqual(sent.filter((s) => s.startsWith("select")).length, 1)
+})
 
 test("two saves at once keep both changes", async () => {
   fakeDb({ completions: [{ id: "old", passed: true }], service: emptyService() })

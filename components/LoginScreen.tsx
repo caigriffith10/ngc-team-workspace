@@ -38,15 +38,14 @@ export default function LoginScreen() {
       if (res.ok) {
         try { if (remember) localStorage.setItem("ngc.rememberedUser", username.trim()); else localStorage.removeItem("ngc.rememberedUser") } catch {}
         router.push("/dashboard")
-        return
+        return // stays on "Signing In..." until the dashboard replaces this page, so nobody signs in twice
       }
       const data = await res.json().catch(() => ({}))
       setError(data.error ?? "Sign in failed.")
     } catch {
       setError("Could not reach the server.")
-    } finally {
-      setLoading(false)
     }
+    setLoading(false)
   }
 
   return (
