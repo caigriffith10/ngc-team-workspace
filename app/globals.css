@@ -722,7 +722,7 @@ button.block3 { font: inherit; color: inherit; text-align: left; cursor: pointer
 
 
 .nav-button { border: 0; background: none; font-family: inherit; cursor: pointer; }
-@media print { .site-header, .no-print { display: none !important; } }
+@media print { .site-header { display: none !important; } }
 
 /* service hours */
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
@@ -732,7 +732,6 @@ button.block3 { font: inherit; color: inherit; text-align: left; cursor: pointer
 .req-list { display: flex; flex-direction: column; gap: .75rem; }
 .req-card { padding: 1rem 1.25rem; }
 .req-top { display: flex; justify-content: space-between; gap: .75rem; flex-wrap: wrap; align-items: center; }
-.live-card { display: block; }
 @media (max-width: 640px) { .row2 { grid-template-columns: 1fr; } }
 .retention { font-size: .82rem; margin: .75rem 0 0; }
 .admin-desc { margin-top: .35rem; font-size: .85rem; color: var(--muted); }

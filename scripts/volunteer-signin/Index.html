@@ -322,7 +322,7 @@
         }
       }
 
-      nameSearch.addEventListener('input', renderSuggestions);
+      nameSearch.addEventListener('input', () => { nameSearch.value = nameSearch.value.replace(/[<>]/g, ''); renderSuggestions(); });
 
       // Submit an absence report.
       form.addEventListener('submit', function(event) {

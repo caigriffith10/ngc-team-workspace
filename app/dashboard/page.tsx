@@ -4,7 +4,7 @@ import Link from "next/link"
 import { useEffect, useState } from "react"
 import { Pill } from "@/components/StatusPill"
 import { api } from "@/lib/client"
-import { ABSENCE_URL, STUDENT_SIGN_IN_URL, fmtDate } from "@/lib/service"
+import { ABSENCE_URL, STUDENT_SIGN_IN_URL, VOLUNTEER_SIGN_IN_URL, fmtDate } from "@/lib/service"
 import { STATUS_LABEL, STATUS_TONE, courseStatus } from "@/lib/status"
 import { CompletionSummary, PublicAccount, Redo, ScheduleDay, ServiceData } from "@/lib/types"
 
@@ -40,7 +40,7 @@ export default function DashboardHome() {
     { href: "/dashboard/hours", title: "Service Hours", text: "By semester" },
     ...(isAdmin ? [] : [{ href: ABSENCE_URL, title: "Report Absence", text: "Report an absence", newTab: true }]),
     { href: STUDENT_SIGN_IN_URL, title: "Student Sign-In", text: "Sign students in", newTab: true },
-    ...(isAdmin ? [{ href: "/dashboard/sign-in", title: "Volunteer sign-in", text: "Sign volunteers in and out" }, { href: "/dashboard/spreadsheet", title: "Instructor Management Spreadsheet", text: "Opens Google Sheets", newTab: true }, { href: "/dashboard/accounts", title: "Accounts", text: "Logins" }, { href: "/dashboard/problems", title: "Technical problems", text: "Reported by people" }] : []),
+    ...(isAdmin ? [{ href: VOLUNTEER_SIGN_IN_URL, title: "Volunteer Sign-In", text: "Sign volunteers in and out", newTab: true }, { href: "/dashboard/spreadsheet", title: "Instructor Management Spreadsheet", text: "Opens Google Sheets", newTab: true }, { href: "/dashboard/accounts", title: "Accounts", text: "Logins" }, { href: "/dashboard/problems", title: "Technical problems", text: "Reported by people" }] : []),
     { href: "/dashboard/settings", title: "Settings", text: "Your name and look" },
   ]
 

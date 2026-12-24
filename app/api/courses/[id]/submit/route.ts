@@ -3,7 +3,7 @@ import { readPayload } from "@/lib/auth"
 import { getFile, readDB, writeDB } from "@/lib/db"
 import { externalize } from "@/lib/files"
 import { fail, guard } from "@/lib/session"
-import { isVisibleTo } from "@/lib/status"
+import { courseStatus, isVisibleTo } from "@/lib/status"
 import { Completion, PASS_PERCENT, SubmittedFile, uid } from "@/lib/types"
 import { cleanSubmittedFile } from "@/lib/validate"
 
@@ -85,8 +85,11 @@ export async function POST(request: Request, { params }: Ctx) {
   }
   const passed = allQuizzesPassed
 
+  // An approved course stays approved: sending it again saves nothing, unless a redo was asked for.
+  const approved = courseStatus(db.completions.filter((c) => c.userId === g.user.id), id, db.redos.some((r) => r.userId === g.user.id && r.courseId === id)) === "completed"
+
   // Admins previewing a course don't create records.
-  if (!isAdmin) {
+  if (!isAdmin && !approved) {
     if (passed) db.redos = db.redos.filter((r) => !(r.userId === g.user.id && r.courseId === id))
     const rec: Completion = {
       id: uid(), userId: g.user.id, courseId: id, completedAt: new Date().toISOString(), score, total, passed,
@@ -98,5 +101,5 @@ export async function POST(request: Request, { params }: Ctx) {
   }
   // The answer key and the learner's own picks go back so they can see what they got wrong.
   // Correct answers are only shown once passed, so a failed try can't just be copied.
-  return NextResponse.json({ score, total, passed, results, key: passed || isAdmin ? key : {}, given: savedAnswers, quizzes, passPercent: PASS_PERCENT, awaiting: passed && !isAdmin })
+  return NextResponse.json({ score, total, passed, results, key: passed || isAdmin ? key : {}, given: savedAnswers, quizzes, passPercent: PASS_PERCENT, awaiting: passed && !isAdmin && !approved })
 }

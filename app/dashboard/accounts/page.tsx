@@ -6,7 +6,7 @@ import type { Login } from "@/lib/bulk"
 import { api, send } from "@/lib/client"
 import { csvCell } from "@/lib/service"
 import { PublicAccount } from "@/lib/types"
-import { randomPassword } from "@/lib/username"
+import { nameKey, randomPassword } from "@/lib/username"
 
 function downloadLogins(logins: Login[]) {
   const csv = [["Name", "App Username", "App Password"], ...logins.map((l) => [l.name, l.username, l.password])].map((r) => r.map(csvCell).join(",")).join("\r\n")
@@ -39,6 +39,8 @@ export default function AccountsPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    if (editing && nameKey(form.sheetName || editing.name) !== nameKey(editing.sheetName || editing.name)
+      && !confirm(`Change ${editing.name}'s name on the sign-in sheet? Hours already read from the sheet are removed, unless the sheet lists them under the new name. Hand-added hours stay.`)) return
     setMsg(null); setBusy(true)
     try {
       if (editing) await api(`/api/accounts/${editing.id}`, send("PATCH", ownRow ? { ...form, password: "" } : form))
@@ -83,7 +85,7 @@ export default function AccountsPage() {
         <div className="field"><label htmlFor="n">Full name</label><input id="n" className="input" required value={form.name} onChange={set("name")} /></div>
         <div className="field"><label htmlFor="u">Username</label><input id="u" className="input" required value={form.username} onChange={set("username")} /></div>
         <div className="field"><label htmlFor="e">Email (optional)</label><input id="e" type="email" className="input" value={form.email} onChange={set("email")} /></div>
-        {editing?.role === "Volunteer" && (
+        {editing && (
           <div className="field"><label htmlFor="sn">Name On Sign-In Sheet</label><input id="sn" className="input" list="sheet-names" placeholder="Same as full name" value={form.sheetName} onChange={set("sheetName")} /><datalist id="sheet-names">{sheetNames.map((n) => <option key={n} value={n} />)}</datalist></div>
         )}
         {me?.root && editing && !editing.root && (

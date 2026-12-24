@@ -14,7 +14,7 @@ type G = { id: string; title: string; program: string; summary: string; html: st
 type Person = { id: string; name: string; role: string }
 
 function AudiencePicker({ draft, setDraft, people }: { draft: G; setDraft: (g: G) => void; people: Person[] }) {
-  const assignable = ASSIGNABLE_ROLES
+  const assignable = [...new Set<string>([...ASSIGNABLE_ROLES, ...draft.roles])] // a retired role shows too, so it can be unticked
   const [specific, setSpecific] = useState(draft.roles.length + draft.assignedTo.length > 0)
   const [query, setQuery] = useState("")
   const chosen = draft.assignedTo.map((id) => people.find((p) => p.id === id)).filter(Boolean) as Person[]
@@ -37,7 +37,7 @@ function AudiencePicker({ draft, setDraft, people }: { draft: G; setDraft: (g: G
           {assignable.map((r) => (
             <label key={r} className="chk-row">
               <input type="checkbox" checked={draft.roles.includes(r)} onChange={(e) => setDraft({ ...draft, roles: e.target.checked ? [...draft.roles, r] : draft.roles.filter((x) => x !== r) })} />
-              Everyone with role: {r}
+              Everyone with role: {r}{!ASSIGNABLE_ROLES.includes(r) && " (no longer used)"}
             </label>
           ))}
           <input className="input" placeholder="Search people by name…" aria-label="Search people" value={query} onChange={(e) => setQuery(cleanSearch(e.target.value))} />
@@ -105,12 +105,14 @@ export default function GuidePage() {
   async function importDoc(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0]; e.target.value = ""
     if (!f || !draft) return
+    if (f.size > 4_000_000) return setImportErr("That file is over 4 MB. Save a smaller copy and try again.")
     setImportErr(""); setImporting(true)
     try {
       const fd = new FormData(); fd.append("file", f)
       const res = await fetch("/api/guides/import", { method: "POST", body: fd })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error ?? "Import failed.")
+      if (data.cut || draft.html.length + data.html.length > 120000) setImportErr("The guide can't hold all of that file. The end is left out: check it and add the rest by hand.")
       setDraft((d) => (d ? { ...d, title: !d.title || d.title === "Untitled guide" ? data.title || d.title : d.title, html: d.html.replace(/<[^>]*>/g, "").trim() ? d.html + data.html : data.html } : d))
     } catch (x) { setImportErr((x as Error).message) } finally { setImporting(false) }
   }
@@ -156,7 +158,7 @@ export default function GuidePage() {
             {me.role === "Admin" && (
               <div className="field" style={{ gap: ".25rem" }}>
                 <input type="file" accept=".pdf,.docx" onChange={importDoc} disabled={importing} aria-label="Import a PDF or Word file" />
-                <span className="hint">{importing ? "Importing..." : "Import a PDF or Word (.docx) file: its text is added to the guide below so you can edit it."}</span>
+                <span className="hint">{importing ? "Importing..." : "Import a PDF or Word (.docx) file up to 4 MB: its text is added to the guide below so you can edit it."}</span>
                 {importErr && <p className="form-error">{importErr}</p>}
               </div>
             )}

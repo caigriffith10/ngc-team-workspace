@@ -51,16 +51,3 @@ export function plainToHtml(text: string): string {
 
 /** Plain-text version of formatted text, for short previews. */
 export const htmlToText = (html: string) => String(html ?? "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim()
-
-/** Formatted text as plain text with line breaks, for places that can't show formatting (like a mailto link). */
-export function htmlToPlain(html: string): string {
-  return String(html ?? "")
-    .replace(/<li>/gi, "• ")
-    .replace(/<\/(p|h2|h3|li|blockquote|pre)>/gi, "\n")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/gi, "$2 ($1)")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-}

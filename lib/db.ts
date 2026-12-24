@@ -238,7 +238,7 @@ export type StoredFile = { data: string; owner: string; shared: boolean /* cours
 const fileId = (ref: string) => (FILE_REF.test(ref) ? ref.slice(5) : "")
 const filePath = (id: string) => path.join(process.cwd(), "data", "files", `${id}.json`)
 
-// shortcut: files that stop being used (replaced, or their course deleted) are kept, except report attachments; add a sweep if storage gets large.
+// shortcut: files that stop being used (replaced, or their course deleted) are kept, add a sweep if storage gets large.
 export async function putFile(file: StoredFile): Promise<string> {
   const id = randomUUID()
   if (databaseUrl() || querier) await query("insert into kv (key, value) values ($1, $2::jsonb) on conflict (key) do nothing returning key", [`file:${id}`, JSON.stringify(file)])
@@ -251,11 +251,4 @@ export async function getFile(ref: string): Promise<StoredFile | null> {
   if (!id) return null
   if (databaseUrl() || querier) return ((await query("select value from kv where key = $1", [ref]))[0]?.value as StoredFile) ?? null
   return fs.existsSync(filePath(id)) ? JSON.parse(fs.readFileSync(filePath(id), "utf8")) : null
-}
-
-export async function deleteFile(ref: string) {
-  const id = fileId(ref)
-  if (!id) return
-  if (databaseUrl() || querier) await query("delete from kv where key = $1", [ref])
-  else fs.rmSync(filePath(id), { force: true })
 }

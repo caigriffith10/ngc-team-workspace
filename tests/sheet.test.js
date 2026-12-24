@@ -57,6 +57,8 @@ assert.deepStrictEqual(tabs["Service Hours"][0], ["Instructor", "Total Service H
 assert.strictEqual(get("Service Hours", 3, 2), "=SUMIF('Hours Log'!$B$2:$B,$A3,'Hours Log'!$C$2:$C)")
 assert.deepStrictEqual(JSON.parse(api.feed_("k", "names")).names, ["Ada Fox", "Sam Lee"])
 assert.strictEqual(triggers.length, 3)
+// The web page can call setup too, so running it again must not reset the timers.
+const before_ids = triggers.map((t) => t.getUniqueId()); api.setup(); assert.deepStrictEqual(triggers.map((t) => t.getUniqueId()), before_ids)
 const timer = (fn) => ({ triggerUid: triggers.find((x) => x.getHandlerFunction() === fn).getUniqueId() })
 const title = (c) => get("Attendance Record", 1, c)
 const friday = () => api.fridayLog({ triggerUid: "77" })
@@ -95,6 +97,21 @@ assert.deepStrictEqual([rec(7, 2, 1)[0], rec(9, 2, 1)[0]], ["1.42", "4.42"])
 assert.deepStrictEqual(api.searchVolunteers("total").volunteers, [])
 assert.deepStrictEqual(tabs["Hours Fall 2026"].map((r) => r[0]), ["Instructor", "Ada Fox", "Sam Lee"])
 assert.ok(get("Hours Fall 2026", 2, 2).includes('>="2026-08-01"') && get("Hours Fall 2026", 2, 2).includes("=$A2)"))
+// A 5 PM run Google dropped is made up on a later day; a row deleted by hand stays deleted.
+const logged = tabs["Hours Log"]
+tabs["Hours Log"] = [logged[0].slice()]
+today = new Date(2026, 11, 27); api.closeDay(timer("closeDay")); api.closeDay(timer("closeDay"))
+assert.deepStrictEqual(JSON.parse(api.feed_("k")).map((r) => [r.date, r.name, r.hours]), [["2026-12-26", "Ada Fox", 1.42], ["2026-12-26", "Sam Lee", 3]])
+tabs["Hours Log"].splice(1, 1); api.closeDay(timer("closeDay"))
+assert.strictEqual(tabs["Hours Log"].length, 2)
+tabs["Hours Log"] = logged; today = new Date(2026, 11, 26)
+// Sheet changes are saved before the next person gets the lock.
+const calls = []; const plainLock = global.LockService
+SpreadsheetApp.flush = () => calls.push("flush")
+global.LockService = { getScriptLock: () => ({ waitLock() {}, releaseLock: () => calls.push("release") }) }
+api.signOutVolunteer("Sam Lee"); api.signOutAll(timer("signOutAll")); api.closeDay(timer("closeDay"))
+assert.deepStrictEqual(calls, ["flush", "release", "flush", "release", "flush", "release"])
+global.LockService = plainLock
 clock = "13:00"; tabs["Volunteer Roster"].push(["Late Person", "Yes"]); assert.throws(() => api.checkInVolunteer("Late Person"), /Class is over/); tabs["Volunteer Roster"].pop(); clock = "09:00"
 assert.ok(!Array.isArray(JSON.parse(api.feed_("wrong"))))
 

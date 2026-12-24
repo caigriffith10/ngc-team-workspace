@@ -107,7 +107,7 @@
     }
     el('modeIn').onclick = () => setMode('IN');
     el('modeOut').onclick = () => setMode('OUT');
-    el('search').oninput = () => { notice(''); clearTimeout(timer); timer = setTimeout(search, 250); };
+    el('search').oninput = () => { el('search').value = el('search').value.replace(/[<>]/g, ''); notice(''); clearTimeout(timer); timer = setTimeout(search, 250); };
     el('confirm').onclick = () => {
       if (!selected) return;
       el('confirm').disabled = true;

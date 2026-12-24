@@ -8,7 +8,7 @@ FIRST TIME
 3. Open http://localhost:3000 in your browser.
 
 Logins (click User Login):
-  admin        nextgencodersadmin   (Admin)
+  admin        nextgencodersadmin   (the root account; its name and password can be changed after signing in)
   volunteer    ngc-volunteer        (Volunteer)   <- demo, delete before going live
 
 UPDATING (every time you get a new zip)
@@ -24,7 +24,7 @@ NOTES
 - .env.local holds the login secret. It is created automatically the first time you run the site.
   Do not post or upload it anywhere public.
 - Change the admin password in Settings after you sign in.
-- Passwords can't be read by anyone. If a volunteer forgets theirs, set a new one on the Accounts page.
+- Admins can view a volunteer's password on the Accounts page. Admin passwords can't be read by anyone.
 - If the ADMIN password is forgotten, run this in the project folder (with DATABASE_URL set for the hosted site):
     node scripts/reset-admin-password.mjs "a new password"
 
@@ -40,6 +40,9 @@ The script and its two pages are in scripts/volunteer-signin (Code.gs, Index.htm
    Hours Log. If someone's name on the sheet differs from their account, set it under
    Accounts > Edit > Name On Sign-In Sheet. Type dates like Jan 9 or 1/9. Put class dates in column A (Import Dates) of Class Schedule, then in the app: Schedule >
    Import Dates > OK, Publish. To change them, replace the list and import again.
+   To take sheet hours away, delete the row on Hours Log and untick Present on Attendance Record (or a later run
+   can copy it back). The app drops it too. If you cleared every row of a day, also remove those hours on Service Hours.
+   If a 5 PM run is missed, a later run copies that day (up to two weeks back).
 3. Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone). Later changes: Manage deployments > New version.
 4. Set VOLUNTEER_SHEET_URL to the web app link followed by ?key=YOUR-APP_KEY (in .env.local, and in Vercel).
 

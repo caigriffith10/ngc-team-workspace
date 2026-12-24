@@ -128,6 +128,7 @@ function submitAbsence(formData) {
 
     return { success: true };
   } finally {
+    SpreadsheetApp.flush();
     lock.releaseLock();
   }
 }
@@ -352,6 +353,7 @@ function fridayLog(e) {
       tallies_(tomorrow);
     }
   } finally {
+    SpreadsheetApp.flush();
     lock.releaseLock();
   }
 }
@@ -366,6 +368,7 @@ function signOutAll(e) {
     Object.values(today_()).filter((m) => m.signedIn && !m.signedOut)
       .forEach((m) => sheet.getRange(m.row, m.col + 4).setValue(ATT.SIGN_OUT_BY));
   } finally {
+    SpreadsheetApp.flush();
     lock.releaseLock();
   }
 }
@@ -425,7 +428,7 @@ function tallies_(date) {
     '=SUMPRODUCT((' + log('B') + '=$A' + row + ')*(' + log('A') + '>="' + from + '")*(' + log('A') + '<="' + to + '"),' + log('C') + ')');
 }
 
-// Every day just after 5 PM: on a class day, whoever is ticked Present goes into "Hours Log". Rows already there are left alone.
+// Every day just after 5 PM: whoever is ticked Present goes into "Hours Log". Rows already there are left alone.
 function closeDay(e) {
   if (!fromTimer_(e)) return;
   const lock = LockService.getScriptLock();
@@ -433,33 +436,49 @@ function closeDay(e) {
   try {
     const today = now_('yyyy-MM-dd');
     const record = book_().getSheetByName(ATT.RECORD);
-    const set = record && today !== ATT.TEST_DAY && sets_(record).filter((s) => s.date === today)[0];
-    if (!set) return;
+    if (!record) return;
     const sheet = tab_(ATT.HOURS);
     const have = {};
-    sheet.getDataRange().getDisplayValues().forEach((r) => { if (date_(r[0]) === today) have[r[1]] = true; });
-    const rows = set.rows.filter((r) => r[2] && !have[r[1]]).map((r) => [today, r[1], hours_(r[3], r[5]), r[3], r[5]]);
-    if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 5).setValues(rows);
-    hoursBox_(record, set);
-    tallies_(today);
+    sheet.getDataRange().getDisplayValues().forEach((r) => { const d = date_(r[0]); if (d) (have[d] = have[d] || {})[r[1]] = true; });
+    const from = new Date(today + 'T12:00:00');
+    from.setDate(from.getDate() - 14);
+    const oldest = Utilities.formatDate(from, ATT.ZONE, 'yyyy-MM-dd');
+    // Today, plus any day in the last two weeks with nothing in the log (Google can drop a 5 PM run).
+    sets_(record)
+      .filter((set) => set.date !== ATT.TEST_DAY && (set.date === today || (set.date >= oldest && set.date < today && !have[set.date])))
+      .forEach((set) => {
+        const rows = set.rows.filter((r) => r[2] && !(have[set.date] || {})[r[1]]).map((r) => [set.date, r[1], hours_(r[3], r[5]), r[3], r[5]]);
+        if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 5).setValues(rows);
+        hoursBox_(record, set);
+        tallies_(set.date);
+      });
   } finally {
+    SpreadsheetApp.flush();
     lock.releaseLock();
   }
 }
 
-// Run once from the editor. Safe to run again.
+// Run once from the editor. Safe to run again. The web page can call it too, so it only adds what is missing.
+// shortcut: a timer that exists is left alone; to change its time, delete it under Triggers first.
 function setup() {
-  scheduleColumn_();
-  tab_(ATT.RECORD);
-  tab_(ATT.HOURS);
-  tallies_(now_('yyyy-MM-dd'));
-  ScriptApp.getProjectTriggers()
-    .filter((t) => ['weeklyRecord', 'fridayLog', 'signOutAll', 'closeDay'].indexOf(t.getHandlerFunction()) >= 0)
-    .forEach((t) => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('fridayLog').timeBased().everyDays(1).atHour(6).inTimezone(ATT.ZONE).create();
-  // Google runs these within 15 minutes of the time asked for.
-  ScriptApp.newTrigger('signOutAll').timeBased().everyDays(1).atHour(12).nearMinute(15).inTimezone(ATT.ZONE).create();
-  ScriptApp.newTrigger('closeDay').timeBased().everyDays(1).atHour(17).nearMinute(15).inTimezone(ATT.ZONE).create();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    scheduleColumn_();
+    tab_(ATT.RECORD);
+    tab_(ATT.HOURS);
+    tallies_(now_('yyyy-MM-dd'));
+    ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === 'weeklyRecord').forEach((t) => ScriptApp.deleteTrigger(t));
+    const have = ScriptApp.getProjectTriggers().map((t) => t.getHandlerFunction());
+    const daily = (name) => ScriptApp.newTrigger(name).timeBased().everyDays(1);
+    if (have.indexOf('fridayLog') < 0) daily('fridayLog').atHour(6).inTimezone(ATT.ZONE).create();
+    // Google runs these within 15 minutes of the time asked for.
+    if (have.indexOf('signOutAll') < 0) daily('signOutAll').atHour(12).nearMinute(15).inTimezone(ATT.ZONE).create();
+    if (have.indexOf('closeDay') < 0) daily('closeDay').atHour(17).nearMinute(15).inTimezone(ATT.ZONE).create();
+  } finally {
+    SpreadsheetApp.flush();
+    lock.releaseLock();
+  }
 }
 
 // Today's rows in the record. A box ticked by hand counts too.
@@ -512,6 +531,7 @@ function record_(name, action) {
     sheet.getRange(mine.row, mine.col + 4).setValue(time);
     return { message: person.name + ' has been signed out.' };
   } finally {
+    SpreadsheetApp.flush();
     lock.releaseLock();
   }
 }

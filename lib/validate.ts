@@ -77,8 +77,9 @@ const cleanMinutes = (v: unknown): number | null => {
   return v !== null && v !== "" && Number.isFinite(n) && n > 0 ? Math.min(Math.round(n), 600) : null
 }
 
-/** Roles that no longer exist (Officer, Senior Lead...) stay on an item, so it stays hidden until someone picks a current audience. */
-const oldRoles = (have: readonly string[], valid: string[]) => have.filter((r) => !valid.includes(r))
+/** A role that no longer exists (Officer, Senior Lead...) stays while its box is still ticked, so hidden content doesn't open to everyone by accident. */
+const keptRoles = (input: unknown, have: readonly string[], valid: string[]) =>
+  [...new Set((Array.isArray(input) ? input : []).filter((r): r is string => valid.includes(r as string) || have.includes(r as string)))]
 
 /** Rebuilds a course from untrusted input, keeping only known fields and sane sizes. */
 export function sanitizeCourse(input: any, existing: Course, validRoles: string[]): Course {
@@ -88,7 +89,6 @@ export function sanitizeCourse(input: any, existing: Course, validRoles: string[
     blocks: (Array.isArray(p?.blocks) ? p.blocks : []).slice(0, 100).map(cleanBlock).filter(Boolean) as Block[],
   }))
   const t = Number(input?.minMinutes)
-  const roles = [...oldRoles(existing.roles, validRoles), ...(Array.isArray(input?.roles) ? input.roles : []).filter((r: unknown) => validRoles.includes(r as string))]
   const assigned = (Array.isArray(input?.assignedTo) ? input.assignedTo : []).filter((x: unknown) => typeof x === "string").slice(0, 500)
   return {
     ...existing,
@@ -99,7 +99,7 @@ export function sanitizeCourse(input: any, existing: Course, validRoles: string[
     estMinutes: cleanMinutes(input?.estMinutes),
     minMinutes: Number.isFinite(t) && t > 0 ? Math.min(Math.round(t), 600) : null,
     published: input?.published === true,
-    roles: [...new Set<string>(roles)] as Course["roles"],
+    roles: keptRoles(input?.roles, existing.roles, validRoles) as Course["roles"],
     assignedTo: [...new Set<string>(assigned)],
     pages: pages.length ? pages : [{ id: uid(), title: "Page 1", blocks: [] }],
     updatedAt: new Date().toISOString(),
@@ -132,7 +132,7 @@ export function sanitizeGuide(input: any, existing: Guide, validRoles: string[])
     summary: str(input?.summary, 400),
     html: sanitizeHtml(str(input?.html, 120000), 120000),
     files,
-    roles: [...new Set<string>([...oldRoles(existing.roles, validRoles), ...(Array.isArray(input?.roles) ? input.roles : []).filter((r: unknown) => validRoles.includes(r as string))])] as Guide["roles"],
+    roles: keptRoles(input?.roles, existing.roles, validRoles) as Guide["roles"],
     assignedTo: (Array.isArray(input?.assignedTo) ? input.assignedTo : []).filter((x: unknown, i: number, a: unknown[]) => typeof x === "string" && a.indexOf(x) === i).slice(0, 500).map((x: string) => x.slice(0, 40)),
     updatedAt: new Date().toISOString(),
   }
@@ -168,5 +168,11 @@ export function cleanScheduleDay(d: any): ScheduleDay | null {
 export function sanitizeSchedule(input: unknown): ScheduleDay[] {
   const list = Array.isArray(input) ? input : []
   return (list.slice(0, 500).map(cleanScheduleDay).filter(Boolean) as ScheduleDay[]).sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime))
+}
+
+/** True when the stored schedule is not the one an editor started from. Ids are ignored. */
+export function scheduleChanged(was: unknown, now: unknown): boolean {
+  const plain = (list: unknown) => JSON.stringify(sanitizeSchedule(list).map(({ id: _, ...day }) => day))
+  return plain(was) !== plain(now)
 }
 

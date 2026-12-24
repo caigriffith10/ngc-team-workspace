@@ -26,6 +26,7 @@ export default function SchedulePage() {
   const [found, setFound] = useState<{ add: string[]; remove: string[]; bad: string[] } | null>(null)
   const [busy, setBusy] = useState(false)
   const [version, setVersion] = useState(0) // remounts the editor after an import
+  const [unsaved, setUnsaved] = useState(false) // edits not saved yet
 
   async function fromSheet(apply?: { publish: string[]; remove: string[] }) {
     setBusy(true); setError("")
@@ -82,19 +83,19 @@ export default function SchedulePage() {
           <h1>Schedule</h1>
           <p>Every class date. Can&apos;t make one? Use Report absence.</p>
         </div>
-        {isAdmin && <div className="btn-row"><button className="btn btn-outline" disabled={busy} onClick={() => fromSheet()}>{busy ? "Checking..." : "Import Dates"}</button></div>}
+        {isAdmin && tab === "schedule" && <div className="btn-row"><button className="btn btn-outline" disabled={busy} onClick={() => fromSheet()}>{busy ? "Checking..." : "Import Dates"}</button></div>}
       </div>
 
       {isAdmin && (
         <div className="tabs" role="tablist">
-          <button role="tab" aria-selected={tab === "schedule"} className={`tab${tab === "schedule" ? " active" : ""}`} onClick={() => setTab("schedule")}>Schedule</button>
+          <button role="tab" aria-selected={tab === "schedule"} className={`tab${tab === "schedule" ? " active" : ""}`} onClick={() => { if (unsaved && !confirm("Leave without saving your schedule changes?")) return; setUnsaved(false); setTab("schedule") }}>Schedule</button>
           <button role="tab" aria-selected={tab === "edit"} className={`tab${tab === "edit" ? " active" : ""}`} onClick={() => setTab("edit")}>Edit Schedule</button>
         </div>
       )}
       {error && <p className="form-error">{error}</p>}
 
       {tab === "edit" && isAdmin ? (
-        <ScheduleEditor key={version} days={days} onSaved={(d) => setDays(d)} />
+        <ScheduleEditor key={version} days={days} onSaved={(d) => setDays(d)} onDirty={setUnsaved} />
       ) : (
         <>
           {days.length === 0 && (

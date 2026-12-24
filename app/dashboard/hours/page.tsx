@@ -199,7 +199,7 @@ function RequestHoursModal({ now, act, onClose }: { now: Now; act: Act; onClose:
           <div className="field"><label htmlFor="rh-end">End time</label><input id="rh-end" type="time" className="input" required value={end} onChange={(e) => setEnd(e.target.value)} /></div>
         </div>
         {mins > 0 && <p className="muted" style={{ margin: 0 }}>That&apos;s {fmtHM(mins)}.</p>}
-        <div className="field"><label htmlFor="rh-desc">What did you do? (required)</label><textarea id="rh-desc" className="input" rows={4} required minLength={5} maxLength={1000} value={desc} onChange={(e) => setDesc(e.target.value)} /></div>
+        <div className="field"><label htmlFor="rh-desc">What did you do? (required)</label><textarea id="rh-desc" className="input" rows={4} required maxLength={1000} value={desc} onChange={(e) => setDesc(e.target.value)} /></div>
         <div className="modal-actions">
           <button type="button" className="btn btn-outline" onClick={onClose}>Cancel</button>
           <button className="btn btn-green" type="submit" disabled={busy}>{busy ? "Sending..." : "Send Request"}</button>

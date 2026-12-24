@@ -1,6 +1,7 @@
 "use client"
 
 import { useId, useMemo, useState } from "react"
+import { cleanSearch } from "@/lib/sanitize"
 
 export type Who = { mode: "everyone" | "roles" | "people"; roles: string[]; people: string[] }
 export const emptyWho = (): Who => ({ mode: "everyone", roles: [], people: [] })
@@ -35,7 +36,7 @@ export default function WhoPicker({ people, value, onChange, legend, suffix = ""
       )}
       {value.mode === "people" && (
         <>
-          <input className="input" aria-label="Search people" placeholder="Search by name…" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: "20rem" }} />
+          <input className="input" aria-label="Search people" placeholder="Search by name…" value={q} onChange={(e) => setQ(cleanSearch(e.target.value))} style={{ maxWidth: "20rem" }} />
           <div className="check-grid scroll">
             {shown.map((p) => <label key={p.id}><input type="checkbox" checked={value.people.includes(p.id)} onChange={() => onChange({ ...value, people: toggle(value.people, p.id) })} /> {p.name} <span className="muted">· {p.role}</span></label>)}
             {shown.length === 0 && <span className="muted">No one matches.</span>}

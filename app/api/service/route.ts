@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server"
 import { readDB, writeDB } from "@/lib/db"
-import { clearReviewed, nowET, pruneReviewed, semesterOf, toMin } from "@/lib/service"
+import { accountDenial, clearReviewed, nowET, pruneReviewed, semesterOf, toMin, toSessions } from "@/lib/service"
 import { fail, guard, todayET } from "@/lib/session"
 import { applySignOuts, readSignOuts } from "@/lib/signouts"
-import { Account, SheetSession, uid } from "@/lib/types"
+import { Account, uid } from "@/lib/types"
 import { nameKey } from "@/lib/username"
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -17,11 +17,11 @@ async function load() {
   const db = await readDB("accounts", "schedule", "service")
   const filled = applySignOuts(db.service.checkins, db.accounts, rows ?? [])
   if (pruneReviewed(db.service) || filled) await writeDB(db) // also clears requests reviewed over 100 days ago
-  const names = new Map(db.accounts.map((a) => [a.id, a.name]))
-  const sessions: SheetSession[] = db.service.checkins.filter((c) => !c.removed && names.has(c.userId))
-    .map((c) => ({ key: c.id, userId: c.userId, name: names.get(c.userId)!, date: c.date, signIn: c.timeIn ?? "", signOut: c.signOut ?? "", minutes: c.minutes }))
-  return { db, rows, sessions }
+  return { db, rows, sessions: toSessions(db.service.checkins, db.accounts, db.schedule) }
 }
+
+// Hours can be fixed for volunteers and for admins who teach (your own, or anyone's for the root). The root login isn't a person.
+const hasHours = (actor: Account, a: Account) => !a.root && !accountDenial(actor, a)
 
 // Service hours. Admins get everyone; a volunteer gets only their own.
 export async function GET() {
@@ -41,7 +41,7 @@ export async function GET() {
 
   return NextResponse.json({
     isAdmin, meId: me, meName: g.user.name, now: nowET(),
-    people: db.accounts.filter((a) => a.role !== "Admin" && (isAdmin || a.id === me)).map((a) => ({ id: a.id, name: a.name, role: a.role })),
+    people: db.accounts.filter((a) => (isAdmin ? hasHours(g.user, a) : a.id === me && a.role !== "Admin")).map((a) => ({ id: a.id, name: a.name, role: a.role })),
     sheet: connected ? { connected: true, fetchedAt: new Date().toISOString() } : { connected: false, message: isAdmin ? "The spreadsheet couldn't be read." : "", fetchedAt: "" },
     sessions: [...keep(sessions), ...stray],
     attendance: [],
@@ -70,8 +70,8 @@ export async function POST(request: Request) {
   const now = new Date().toISOString()
   const me = g.user.id
   const byName = g.user.name
-  const volunteers: Account[] = db.accounts.filter((a) => a.role !== "Admin")
-  const personOk = (id: unknown) => volunteers.some((a) => a.id === id)
+  const staff = db.accounts.filter((a) => hasHours(g.user, a))
+  const personOk = (id: unknown) => staff.some((a) => a.id === id)
   const done = async () => { await writeDB(db); return NextResponse.json({ ok: true }) }
 
   // ----- volunteers -----
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
     const minutes = (toMin(endTime) ?? 0) - (toMin(startTime) ?? 0)
     if (minutes <= 0) return fail("The end time must be after the start time.")
     if (minutes > 16 * 60) return fail("That's more than 16 hours. Split it into separate days.")
-    if (desc.length < 5) return fail("Describe what you did (required for missing hours).")
+    if (!desc) return fail("Describe what you did (required for missing hours).")
     if (svc.requests.filter((r) => r.userId === me && r.status === "pending").length >= 20) return fail("You have too many pending requests. Wait for an admin to review them.")
     svc.requests.push({ id: uid(), userId: me, date: b.date, startTime, endTime, minutes, desc, status: "pending", approvedMinutes: null, adminNote: "", createdAt: now, decidedAt: null, decidedByName: "" })
     return done()
@@ -112,7 +112,7 @@ export async function POST(request: Request) {
       return done()
     case "adjust-hours": {
       const minutes = Math.round(Number(b.minutes))
-      if (!personOk(b.userId)) return fail("Pick a volunteer.")
+      if (!personOk(b.userId)) return fail("Pick a person.")
       if (!dateOk(b.date)) return fail("Pick a date.")
       if (!Number.isFinite(minutes) || minutes === 0 || Math.abs(minutes) > 1000 * 60) return fail("Enter how many hours to add or subtract.")
       svc.entries.push({ id: uid(), userId: b.userId as string, date: b.date, minutes, note: text(b.note, 500), byName, createdAt: now })
@@ -155,7 +155,7 @@ export async function POST(request: Request) {
       svc.requests = svc.requests.filter((r) => r !== request_)
       return done()
     case "remove-semester-hours": {
-      if (!personOk(b.userId)) return fail("Pick a volunteer.")
+      if (!personOk(b.userId)) return fail("Pick a person.")
       const key = text(b.semester, 10)
       if (!/^\d{4}-[0-2]$/.test(key)) return fail("Pick a semester.")
       const inSem = (r: { userId: string; date: string }) => r.userId === b.userId && semesterOf(r.date).key === key
@@ -173,7 +173,7 @@ export async function POST(request: Request) {
     case "grant-hours": {
       // "Add custom day": the same hours to everyone, to some roles, or to some people, for a reason.
       const who = (b.target ?? {}) as { mode?: string; roles?: unknown[]; people?: unknown[] }
-      const ids = volunteers.filter((a) => who.mode === "everyone" || (who.mode === "roles" && who.roles?.includes(a.role)) || (who.mode === "people" && who.people?.includes(a.id))).map((a) => a.id)
+      const ids = staff.filter((a) => who.mode === "everyone" || (who.mode === "roles" && who.roles?.includes(a.role)) || (who.mode === "people" && who.people?.includes(a.id))).map((a) => a.id)
       const minutes = Math.round(Number(b.hours) * 60)
       const why = text(b.why, 120), adminDesc = text(b.adminDesc, 1000)
       if (!dateOk(b.date) || b.date > today) return fail("Pick the day (today or earlier).")

@@ -75,7 +75,6 @@ export default function CourseBuilder() {
   const router = useRouter()
   const [course, setCourse] = useState<Course | null>(null)
   const [people, setPeople] = useState<Person[]>([])
-  const assignable = ASSIGNABLE_ROLES
   const [sel, setSel] = useState(0)
   const [selBlock, setSelBlock] = useState<string | null>(null)
   const [mode, setMode] = useState<"edit" | "preview">("edit")
@@ -418,15 +417,15 @@ function AudiencePanel({ course, people, edit }: { course: Course; people: Perso
   const chosen = course.assignedTo.map((id) => people.find((p) => p.id === id)).filter(Boolean) as Person[]
   const matches = people.filter((p) => !course.assignedTo.includes(p.id) && (!query.trim() || p.name.toLowerCase().includes(query.trim().toLowerCase()))).slice(0, 40)
   const targeted = course.roles.length > 0 || course.assignedTo.length > 0
-  const assignable = ASSIGNABLE_ROLES
+  const assignable = [...new Set<string>([...ASSIGNABLE_ROLES, ...course.roles])] // a retired role shows too, so it can be unticked
   return (
     <div className="side-sec">
       <h3>Who takes this course</h3>
       <p className="hint">{targeted ? "Required for the roles and people below. Nobody else sees it." : "Not assigned: everyone can see it as optional. Pick roles or people to make it required."}</p>
       {assignable.map((r) => (
         <label key={r} className="chk-row">
-          <input type="checkbox" checked={course.roles.includes(r)} onChange={(e) => edit((c) => { c.roles = e.target.checked ? [...c.roles, r] : c.roles.filter((x) => x !== r) })} />
-          Everyone with role: {r}
+          <input type="checkbox" checked={(course.roles as string[]).includes(r)} onChange={(e) => edit((c) => { c.roles = (e.target.checked ? [...c.roles, r] : c.roles.filter((x) => x !== r)) as Course["roles"] })} />
+          Everyone with role: {r}{!ASSIGNABLE_ROLES.includes(r) && " (no longer used)"}
         </label>
       ))}
       <div className="field" style={{ marginTop: ".4rem" }}>

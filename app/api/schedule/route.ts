@@ -3,7 +3,7 @@ import { readDB, writeDB } from "@/lib/db"
 import { fail, guard, todayET } from "@/lib/session"
 import { planImport, readSheetLists } from "@/lib/signouts"
 import { uid } from "@/lib/types"
-import { sanitizeSchedule } from "@/lib/validate"
+import { sanitizeSchedule, scheduleChanged } from "@/lib/validate"
 
 // Everyone signed in sees the schedule.
 export async function GET() {
@@ -41,6 +41,8 @@ export async function PUT(request: Request) {
   // A bad request must never wipe the schedule.
   if (!Array.isArray(body?.days)) return fail("Bad request.")
   const db = await readDB("schedule")
+  // Saving an old screen would erase what was added since.
+  if (scheduleChanged(body.was, db.schedule)) return fail("The schedule changed since you opened it. Nothing was saved: reload the page, then make your change again.", 409)
   db.schedule = sanitizeSchedule(body.days)
   if (db.schedule.length !== body.days.length) return fail("Every day needs a date (500 days at most). Nothing was saved.")
   await writeDB(db)

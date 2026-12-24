@@ -35,6 +35,20 @@ export default function CoursePlayer() {
     void load()
   }, [load])
 
+  // Typed answers stay in this browser tab until they're sent, so leaving the page doesn't lose them.
+  const draftKey = me ? `draft:${me.id}:${id}` : ""
+  useEffect(() => {
+    if (!draftKey || !course) return
+    try {
+      const d = JSON.parse(sessionStorage.getItem(draftKey) ?? "null")
+      if (d) { setAnswers(d.answers); setResponses(d.responses) }
+    } catch {}
+  }, [draftKey, course])
+  useEffect(() => {
+    if (!draftKey || !(Object.keys(answers).length || Object.keys(responses).length)) return
+    try { sessionStorage.setItem(draftKey, JSON.stringify({ answers, responses })) } catch {}
+  }, [draftKey, answers, responses])
+
   // Time on the course. The server checks the real time again when you submit.
   useEffect(() => {
     if (!course || result) return
@@ -50,6 +64,7 @@ export default function CoursePlayer() {
     setBusy(true); setSubmitError("")
     try {
       setResult(await api<Result>(`/api/courses/${id}/submit`, send("POST", { answers, responses, uploads, startToken: course.startToken })))
+      try { sessionStorage.removeItem(draftKey) } catch {}
     } catch (e) { setSubmitError((e as Error).message) } finally { setBusy(false) }
   }
 
@@ -81,9 +96,9 @@ export default function CoursePlayer() {
               {result.total > 0 && <div className="big">{result.score} / {result.total}</div>}
               {result.passed ? (
                 <>
-                  <h2 style={{ margin: 0 }}>{isAdmin ? "Course complete (preview)" : "Submitted!"}</h2>
-                  {!isAdmin && <span className="pill amber">Pending approval</span>}
-                  {!isAdmin && <p className="muted" style={{ margin: 0 }}>An admin will review your work and confirm your completion.</p>}
+                  <h2 style={{ margin: 0 }}>{isAdmin ? "Course complete (preview)" : result.awaiting ? "Submitted!" : "Passed"}</h2>
+                  {result.awaiting && <span className="pill amber">Pending approval</span>}
+                  {!isAdmin && <p className="muted" style={{ margin: 0 }}>{result.awaiting ? "An admin will review your work and confirm your completion." : "You were already approved for this course, and that still counts."}</p>}
                 </>
               ) : (
                 <>

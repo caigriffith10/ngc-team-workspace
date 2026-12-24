@@ -162,7 +162,7 @@ export const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.csv,.doc,.docx
 export type Problem = { id: string; at: string; userId: string; name: string; text: string; done: boolean }
 
 // ---------- Attendance & service hours ----------
-export type Checkin = { id: string; userId: string; date: string; minutes: number; byName: string; at: string; signOut?: string /* "HH:MM", when they signed out on the volunteer form */; name?: string /* kept when the account is deleted */; removed?: boolean /* unticked by the admin */; timeIn?: string }
+export type Checkin = { id: string; userId: string; date: string; minutes: number; byName: string; at: string; signOut?: string /* "HH:MM", when they signed out on the volunteer form */; name?: string /* kept when the account is deleted */; removed?: boolean /* unticked by the admin */; timeIn?: string; from?: string /* the sheet name (as a key) these hours were read from */ }
 export type Absence = { id: string; userId: string; date: string; reason: string; status: "pending" | "approved" | "denied"; createdAt: string }
 /** Admin-made change to someone's hours (+ adds, - subtracts). */
 export type HoursEntry = { id: string; userId: string; date: string; minutes: number; note: string; byName: string; createdAt: string; name?: string; adminDesc?: string /* shown to the volunteer */; customDay?: boolean }

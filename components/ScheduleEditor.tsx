@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { api, send } from "@/lib/client"
 import { todayET } from "@/lib/service"
 import { ScheduleDay, uid } from "@/lib/types"
@@ -13,9 +13,11 @@ const dow = (iso: string) => new Date(iso + "T12:00:00Z").getUTCDay()
 
 const blank = { date: "", title: "", startTime: "", endTime: "", location: "", notes: "", repeat: false, until: "", weekdays: [] as number[] }
 
-export default function ScheduleEditor({ days, onSaved }: { days: ScheduleDay[]; onSaved: (days: ScheduleDay[]) => void }) {
+export default function ScheduleEditor({ days, onSaved, onDirty }: { days: ScheduleDay[]; onSaved: (days: ScheduleDay[]) => void; onDirty: (dirty: boolean) => void }) {
   const [draft, setDraft] = useState<ScheduleDay[]>(days)
+  const [base, setBase] = useState<ScheduleDay[]>(days) // what the draft started from, so the server can tell if it's out of date
   const [dirty, setDirty] = useState(false)
+  useEffect(() => onDirty(dirty), [dirty, onDirty])
   const [adding, setAdding] = useState(false)
   const [form, setForm] = useState(blank)
   const [formErr, setFormErr] = useState("")
@@ -50,8 +52,8 @@ export default function ScheduleEditor({ days, onSaved }: { days: ScheduleDay[];
   async function save() {
     setBusy(true); setMsg(null)
     try {
-      const saved = await api<ScheduleDay[]>("/api/schedule", send("PUT", { days: draft }))
-      setDraft(saved); setDirty(false)
+      const saved = await api<ScheduleDay[]>("/api/schedule", send("PUT", { days: draft, was: base }))
+      setDraft(saved); setBase(saved); setDirty(false)
       setMsg({ ok: true, text: "Saved." })
       onSaved(saved)
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }) } finally { setBusy(false) }

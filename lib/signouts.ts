@@ -7,19 +7,37 @@ export type SignOut = { date: string; name: string; hours: number; signOut: stri
 export function applySignOuts(checkins: Checkin[], accounts: { id: string; name: string; sheetName?: string }[], rows: SignOut[]): boolean {
   let changed = false
   for (const r of rows) {
-    const same = accounts.filter((a) => nameKey(a.sheetName || a.name) === nameKey(r.name))
+    const from = nameKey(r.name)
+    const same = accounts.filter((a) => nameKey(a.sheetName || a.name) === from)
     if (same.length !== 1 || !/^\d{4}-\d{2}-\d{2}$/.test(r.date) || !Number.isFinite(r.hours)) continue
     const id = `${same[0].id}|${r.date}`
     const minutes = Math.max(0, Math.min(24 * 60, Math.round(r.hours * 60)))
     const signOut = /^\d{1,2}:\d{2}/.test(r.signOut) ? r.signOut : undefined
     const c = checkins.find((x) => x.id === id)
     const timeIn = /^\d{1,2}:\d{2}/.test(r.timeIn ?? "") ? r.timeIn : undefined
-    if (!c) checkins.push({ id, userId: same[0].id, date: r.date, minutes, timeIn, signOut, byName: "Spreadsheet", at: new Date().toISOString() })
-    else if (c.removed || (c.minutes === minutes && c.signOut === signOut && c.timeIn === timeIn)) continue // unticked by an admin, or already right
-    else { c.minutes = minutes; c.signOut = signOut; c.timeIn = timeIn }
+    if (!c) checkins.push({ id, userId: same[0].id, date: r.date, minutes, timeIn, signOut, from, byName: "Spreadsheet", at: new Date().toISOString() })
+    else if (c.removed || (c.minutes === minutes && c.signOut === signOut && c.timeIn === timeIn && (c.byName !== "Spreadsheet" || c.from === from))) continue // unticked by an admin, or already right
+    else { c.minutes = minutes; c.signOut = signOut; c.timeIn = timeIn; if (c.byName === "Spreadsheet") c.from = from }
+    changed = true
+  }
+  // A row deleted from the sheet takes its hours back. Only on days the sheet still lists, so an emptied or rebuilt tab wipes nothing.
+  // shortcut: deleting every row of a day keeps those hours, an admin removes them on Service Hours.
+  const listed = new Set(rows.map((r) => r.date))
+  const still = new Set(rows.map((r) => `${r.date}|${nameKey(r.name)}`))
+  for (let i = checkins.length - 1; i >= 0; i--) {
+    const c = checkins[i]
+    if (c.byName !== "Spreadsheet" || c.removed || !c.from || !listed.has(c.date) || still.has(`${c.date}|${c.from}`)) continue
+    checkins.splice(i, 1)
     changed = true
   }
   return changed
+}
+
+/** The sheet goes on using the old name after a rename, so remember it (only if the sheet knew them by it). */
+export function renameAccount(a: { id: string; name: string; sheetName?: string }, name: string, checkins: Checkin[], roster: string[]) {
+  const knew = checkins.some((c) => c.userId === a.id && c.byName === "Spreadsheet") || roster.some((n) => nameKey(n) === nameKey(a.name))
+  if (!a.sheetName && knew && nameKey(name) !== nameKey(a.name)) a.sheetName = a.name
+  a.name = name
 }
 
 /** Lists the sheet script serves ({ dates, bad } or { names }). Null when not connected or the read failed. */

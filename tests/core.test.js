@@ -2,14 +2,14 @@
 const test = require("node:test")
 const assert = require("node:assert")
 const { createHash } = require("node:crypto")
-const { readDB, writeDB, putFile, getFile, deleteFile, _setQueryForTests } = require("../.test-build/db")
+const { readDB, writeDB, putFile, getFile, _setQueryForTests } = require("../.test-build/db")
 const { countAttempt, forgetAttempts } = require("../.test-build/throttle")
-const { hoursFor, csvCell } = require("../.test-build/service")
-const { applySignOuts, planImport } = require("../.test-build/signouts")
+const { hoursFor, csvCell, toSessions, calcSession, clearReviewed, accountDenial } = require("../.test-build/service")
+const { applySignOuts, planImport, renameAccount } = require("../.test-build/signouts")
 const { passwordMatches, hashPassword, isOldPassword } = require("../.test-build/crypto")
 const { emptyService } = require("../.test-build/types")
 const { cleanSearch } = require("../.test-build/sanitize")
-const { sanitizeCourse, sanitizeGuide } = require("../.test-build/validate")
+const { sanitizeCourse, sanitizeGuide, scheduleChanged } = require("../.test-build/validate")
 const { nameKey } = require("../.test-build/username")
 
 // A pretend Postgres that answers just the statements lib/db.ts sends.
@@ -79,7 +79,7 @@ test("older data keeps counting: two roles, approved requests kept", async () =>
   fakeDb({ accounts: [{ id: "u", role: "Senior Lead" }], service: { entries: [], requests: [{ id: "r1", userId: "u", date: "2026-03-01", minutes: 60, status: "approved", desc: "x" }] } })
   const db = await readDB("accounts", "service")
   assert.strictEqual(db.accounts[0].role, "Volunteer")
-  assert.strictEqual(hoursFor("r", [], db.service).totalMin, 0)
+  assert.strictEqual(hoursFor("u", [], db.service).totalMin, 60)
   assert.deepStrictEqual(db.service.requests.map((r) => r.id), ["r1"])
   assert.deepStrictEqual(db.service.checkins, [])
 })
@@ -89,19 +89,25 @@ test("a search box cannot hold a script tag", () => {
   assert.strictEqual(cleanSearch("Mary-Jane O'Neil"), "Mary-Jane O'Neil")
 })
 
-test("an uploaded file is stored on its own and can be removed", async () => {
+test("an uploaded file is stored on its own", async () => {
   fakeDb({})
   const ref = await putFile({ data: "data:text/plain;base64,aGk=", owner: "u", shared: false })
   assert.strictEqual((await getFile(ref)).owner, "u")
   assert.strictEqual(await getFile("accounts"), null) // only file references can be read this way
-  await deleteFile(ref)
-  assert.strictEqual(await getFile(ref), null)
 })
 
-test("saving keeps a retired role, so hidden content does not open to everyone", () => {
-  const course = sanitizeCourse({ roles: [], pages: [] }, { roles: ["Officer"] }, ["Volunteer"])
-  const guide = sanitizeGuide({ roles: ["Volunteer"] }, { roles: ["Senior Lead"], files: [] }, ["Volunteer"])
-  assert.deepStrictEqual([course.roles, guide.roles], [["Officer"], ["Senior Lead", "Volunteer"]])
+test("a retired role stays while its box is ticked, and goes when unticked", () => {
+  const save = (roles) => [sanitizeCourse({ roles, pages: [] }, { roles: ["Officer"] }, ["Volunteer"]).roles, sanitizeGuide({ roles }, { roles: ["Officer"], files: [] }, ["Volunteer"]).roles]
+  assert.deepStrictEqual(save(["Officer", "Volunteer", "Made Up"]), [["Officer", "Volunteer"], ["Officer", "Volunteer"]])
+  assert.deepStrictEqual(save([]), [[], []])
+})
+
+test("a schedule opened before someone else's change counts as out of date", () => {
+  const day = (id, date, cancelled = false) => ({ id, date, title: "", startTime: "09:00", endTime: "12:00", location: "", notes: "", cancelled })
+  const stored = [day("a", "2027-01-09"), day("b", "2027-01-16")]
+  assert.strictEqual(scheduleChanged([day("b", "2027-01-16"), day("x", "2027-01-09")], stored), false)
+  assert.strictEqual(scheduleChanged([day("a", "2027-01-09")], stored), true)
+  assert.strictEqual(scheduleChanged([day("a", "2027-01-09", true), day("b", "2027-01-16")], stored), true)
 })
 
 test("names that differ only in spacing or case are the same person", () => {
@@ -133,8 +139,8 @@ test("a missing-hours request counts only once approved, and a cutoff trims shee
   assert.strictEqual(total(), 180)
   r.status = "approved"; r.approvedMinutes = 90
   assert.strictEqual(total(), 270)
-  svc.cutoffTime = "12:00"
-  assert.strictEqual(total(), 240)
+  svc.cutoffTime = "11:00"
+  assert.strictEqual(total(), 210)
 })
 
 test("importing dates adds each once and only removes upcoming imported days", () => {
@@ -166,4 +172,50 @@ test("a list of names becomes logins: usernames numbered when shared, admins onl
   for (const l of out.logins) assert.ok(l.password.length === 12 && passwordMatches(l.password, accounts.find((a) => a.username === l.username).password))
   const again = addFromList(accounts, "Dana Reed\nRobin Vale, admin", true)
   assert.deepStrictEqual([again.made, again.logins[0].password, again.logins[1].password], [0, out.logins[1].password, "(unchanged)"])
+})
+
+test("a cancelled class gives no hours, unless another class ran that day", () => {
+  const checkins = ["2027-01-09", "2027-01-16"].map((date) => ({ id: `u|${date}`, userId: "u", date, minutes: 180 }))
+  const days = [{ date: "2027-01-09", cancelled: true }, { date: "2027-01-16", cancelled: true }, { date: "2027-01-16" }]
+  assert.deepStrictEqual(toSessions(checkins, [{ id: "u", name: "Sam Lee" }], days).map((s) => s.date), ["2027-01-16"])
+})
+
+test("a cutoff never takes more than the time after it", () => {
+  const minutes = (signIn, signOut, recorded, cutoffTime) => calcSession({ key: "k", signIn, signOut, minutes: recorded }, { overrides: {}, cutoffTime }).minutes
+  assert.deepStrictEqual([minutes("09:00", "12:30", 180, "12:00"), minutes("08:45", "12:15", 180, "11:00"), minutes("10:00", "12:00", 120, "11:00")], [180, 120, 60])
+})
+
+test("tidying an old approved request from two screens keeps one entry", () => {
+  const tidy = () => { const svc = { entries: [], requests: [{ id: "r1", userId: "u", date: "2026-03-01", minutes: 60, status: "approved" }] }; clearReviewed(svc); return svc.entries[0].id }
+  assert.deepStrictEqual([tidy(), tidy()], ["r1", "r1"])
+})
+
+test("a rename keeps the name the sheet knows", () => {
+  const renamed = (to, checkins, roster, sheetName) => { const a = { id: "u", name: "Sam Smith", sheetName }; renameAccount(a, to, checkins, roster); return [a.name, a.sheetName] }
+  const had = [{ userId: "u", byName: "Spreadsheet" }]
+  assert.deepStrictEqual(renamed("Sam Lee", had, []), ["Sam Lee", "Sam Smith"])
+  assert.deepStrictEqual(renamed("Sam Lee", [], ["sam smith"]), ["Sam Lee", "Sam Smith"])
+  assert.deepStrictEqual(renamed("Sam Lee", [], []), ["Sam Lee", undefined]) // the sheet never knew them: fixing a typo stays a fix
+  assert.deepStrictEqual(renamed("Sam Lee", had, [], "Sammy"), ["Sam Lee", "Sammy"])
+})
+
+test("a row deleted from the sheet takes its hours back; a missing day or sheet does not", () => {
+  const checkins = [], people = [{ id: "a", name: "Ada Fox" }, { id: "b", name: "Sam Lee" }]
+  const row = (date, name) => ({ date, name, hours: 3, signOut: "" })
+  const all = [row("2027-01-09", "Ada Fox"), row("2027-01-09", "Sam Lee"), row("2027-01-16", "Sam Lee")]
+  applySignOuts(checkins, people, all)
+  checkins.push({ id: "b|2027-01-23", userId: "b", date: "2027-01-23", minutes: 180, byName: "Admin" })
+  assert.deepStrictEqual([applySignOuts(checkins, people, []), checkins.length], [false, 4])
+  assert.strictEqual(applySignOuts(checkins, people, [row("2027-01-09", "Ada Fox"), row("2027-01-23", "Ada Fox")]), true)
+  assert.deepStrictEqual(checkins.map((c) => c.id).sort(), ["a|2027-01-09", "a|2027-01-23", "b|2027-01-16", "b|2027-01-23"])
+})
+
+test("admins manage volunteers and themselves; only the root manages admins and roles", () => {
+  const admin = { id: "a" }, root = { id: "r", root: true }
+  const vol = { id: "v", role: "Volunteer" }, other = { id: "b", role: "Admin" }, self = { id: "a", role: "Admin" }
+  assert.deepStrictEqual([accountDenial(admin, vol), accountDenial(admin, self), accountDenial(root, other)], ["", "", ""])
+  assert.ok(accountDenial(admin, other))
+  assert.ok(accountDenial(admin, vol, "Admin"))
+  assert.ok(accountDenial(root, { id: "r", role: "Admin", root: true }, "Volunteer"))
+  assert.strictEqual(accountDenial(root, vol, "Admin"), "")
 })

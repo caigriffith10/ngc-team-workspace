@@ -1,6 +1,6 @@
 // Shared by the browser and the server. No Node imports here.
 // Attendance and service hours: hours come from the spreadsheet; admins can change them.
-import { uid, type HoursEntry, type HoursRequest, type ServiceData, type SheetSession } from "./types"
+import { type Checkin, type HoursEntry, type HoursRequest, type ServiceData, type SheetSession } from "./types"
 
 export const SESSION_MINUTES = 180
 
@@ -9,6 +9,9 @@ export const STUDENT_SIGN_IN_URL = "https://tinyurl.com/nextgen-attendance"
 
 /** The absence form of the Google script (scripts/volunteer-signin); it writes to the sheet's "Absence Log". */
 export const ABSENCE_URL = "https://script.google.com/macros/s/AKfycbyWMWYOWUVtaqolz--rcY1Ur6CVPHJ7SCcimRGUI7r_AQrwrCdSBCDowulYUqEVeH1i/exec"
+
+/** The same script's volunteer sign-in form. */
+export const VOLUNTEER_SIGN_IN_URL = `${ABSENCE_URL}?page=signin`
 
 /** Today's date in Georgia time, so "today" doesn't flip at 7pm. */
 export const todayET = (): string => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date())
@@ -56,12 +59,28 @@ export function calcSession(s: SheetSession, svc: ServiceData): SessionCalc {
   const out = s.signOut ? toMin(s.signOut) : null
   const cutoff = svc.cutoffTime ? toMin(svc.cutoffTime) : null // one standing cutoff for every day
   const capped = out !== null && cutoff !== null && out > cutoff
-  const raw = capped ? Math.max(0, s.minutes - (out! - cutoff!)) : s.minutes
+  // Never more than sign-in (9 AM at the earliest) to the cutoff: the recorded time already stops at noon.
+  const raw = capped ? Math.max(0, Math.min(s.minutes, cutoff! - Math.max(toMin(s.signIn) ?? 0, 9 * 60))) : s.minutes
   const ov = svc.overrides[s.key]
   const voided = !!ov?.void
   const edited = !!ov && !ov.void && ov.minutes !== null
   const minutes = voided ? 0 : edited ? ov!.minutes! : raw
   return { minutes, rawMinutes: raw, capped, voided, edited, endTime: capped ? minToTime(cutoff!) : s.signOut }
+}
+
+/** Each check-in as a class day. A cancelled class counts for nothing, unless another class ran that day. */
+export function toSessions(checkins: Checkin[], accounts: { id: string; name: string }[], schedule: { date: string; cancelled?: boolean }[]): SheetSession[] {
+  const names = new Map(accounts.map((a) => [a.id, a.name]))
+  const off = (date: string) => { const days = schedule.filter((d) => d.date === date); return days.length > 0 && days.every((d) => d.cancelled) }
+  return checkins.filter((c) => !c.removed && names.has(c.userId) && !off(c.date))
+    .map((c) => ({ key: c.id, userId: c.userId, name: names.get(c.userId)!, date: c.date, signIn: c.timeIn ?? "", signOut: c.signOut ?? "", minutes: c.minutes }))
+}
+
+/** Why this admin can't change that account, or "". Admins manage volunteers and themselves; only the root manages other admins and roles. */
+export function accountDenial(actor: { id: string; root?: boolean }, target: { id: string; role: string; root?: boolean }, role: string = target.role): string {
+  if (target.role === "Admin" && target.id !== actor.id && !actor.root) return "Admins can't change other admins."
+  if (role !== target.role && (!actor.root || target.root)) return "Only the root account decides who is an admin."
+  return ""
 }
 
 /** Everything that adds to (or takes from) one person's hours, newest first. */
@@ -119,7 +138,7 @@ export const REQUEST_RETENTION_DAYS = 100
  */
 /** An approved missing-hours request, turned into a plain hours entry so its hours survive the request being cleared. */
 const approvedAsEntry = (r: HoursRequest, fallbackIso: string): HoursEntry => ({
-  id: uid(), userId: r.userId, date: r.date, minutes: r.approvedMinutes ?? r.minutes,
+  id: r.id, userId: r.userId, date: r.date, minutes: r.approvedMinutes ?? r.minutes, // the request's id, so two tidies make one entry
   note: `Approved missing-hours request: ${r.desc}`.slice(0, 500), byName: r.decidedByName || "Admin", createdAt: r.decidedAt ?? fallbackIso,
 })
 

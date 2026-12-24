@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import SignInList from "@/components/SignInList"
 import { Pill } from "@/components/StatusPill"
 import { api, send } from "@/lib/client"
 import { SESSION_MINUTES, fmtDate } from "@/lib/service"
@@ -134,7 +133,6 @@ export default function AttendancePage() {
           </div>
         </>
       )}
-      <SignInList />
     </main>
   )
 }

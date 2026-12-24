@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { readDB, writeDB } from "@/lib/db"
 import { fail, guard, publicAccount } from "@/lib/session"
+import { readSheetLists, renameAccount } from "@/lib/signouts"
 import { nameKey } from "@/lib/username"
 
 export async function GET() {
@@ -14,14 +15,16 @@ export async function PATCH(request: Request) {
   const g = await guard()
   if ("res" in g) return g.res
   const body = await request.json().catch(() => ({}))
-  const db = await readDB("accounts")
+  const db = await readDB("accounts", "service")
   const me = db.accounts.find((a) => a.id === g.user.id)!
 
   if (typeof body.name === "string") {
     const n = body.name.trim().slice(0, 100)
     if (!n) return fail("Enter a name.")
-    if (n !== me.name && db.accounts.some((a) => a.id !== me.id && nameKey(a.name) === nameKey(n))) return fail("Someone else already uses that name.")
-    me.name = n
+    if (n !== me.name) {
+      if (db.accounts.some((a) => a.id !== me.id && [a.name, a.sheetName ?? ""].some((x) => nameKey(x) === nameKey(n)))) return fail("Someone else already uses that name.")
+      renameAccount(me, n, db.service.checkins, me.sheetName ? [] : (await readSheetLists("names"))?.names ?? [])
+    }
   }
   if (body.theme === "light" || body.theme === "dark") me.theme = body.theme
   else if (body.theme === "system") delete me.theme

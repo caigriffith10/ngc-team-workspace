@@ -17,7 +17,7 @@ The workspace is for NextGen Coders volunteers and instructors. Accounts are cre
 | Password | To sign you in. Volunteer passwords are stored encrypted and **admins can read them** to help people who are locked out. Admin passwords cannot be read by anyone | Admins (volunteer passwords only) |
 | Course activity: quiz answers and scores, written answers, files you upload, time spent, whether an admin confirmed it | To track training | You (your own summary) and admins |
 | "Redo" requests from an admin | To ask you to repeat a course | You and admins |
-| Class sign-in and sign-out times, absences and reasons, service hours | Attendance. Sign-ins are read from a Google Sheet and matched by name | You (your own) and admins |
+| Class sign-in and sign-out times, absences and reasons, service hours | Attendance. Sign-ins are read from a Google Sheet and matched by name | You (your own) and admins. The sign-in form also shows who is signed in or out to anyone who has its link |
 | Technical problem reports you send | To fix the site | Admins |
 
 We do **not** use advertising, analytics or tracking tools, and we do not sell information. **[CONFIRM: this is still true when this notice is published.]**
