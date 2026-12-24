@@ -6,7 +6,7 @@ import { api, send } from "@/lib/client"
 import { csvCell, fmtDate, fmtHours, hoursFor, semesterOf, semestersIn, totalMinutes } from "@/lib/service"
 import { ScheduleDay, ServiceData } from "@/lib/types"
 
-type Data = ServiceData & { isAdmin: boolean; meId: string; today: string; schedule: ScheduleDay[]; people: { id: string; name: string }[] }
+type Data = ServiceData & { isAdmin: boolean; meId: string; today: string; schedule: ScheduleDay[]; people: { id: string; name: string }[]; gone?: { id: string; name: string }[] }
 
 export default function HoursPage() {
   const [data, setData] = useState<Data | null>(null)
@@ -27,7 +27,7 @@ export default function HoursPage() {
 
   if (!data) return <main className="dash-main"><p className="muted">{error || "Loading..."}</p></main>
   const current = semesterOf(data.today)
-  const rows = data.people.map((p) => ({ ...p, lines: hoursFor(p.id, data, data.schedule) }))
+  const rows = [...data.people, ...(data.gone ?? [])].map((p) => ({ ...p, lines: hoursFor(p.id, data, data.schedule) }))
   const person = rows.find((r) => r.id === (data.isAdmin ? who : data.meId))
 
   function exportCsv() {
@@ -72,7 +72,7 @@ export default function HoursPage() {
       {person && (
         <>
           <h2 style={{ marginTop: "1.5rem" }}>{data.isAdmin ? person.name : "Your hours"}: {fmtHours(totalMinutes(person.lines))}</h2>
-          {data.isAdmin && (
+          {data.isAdmin && data.people.some((p) => p.id === person.id) && (
             <form className="panel form-row" onSubmit={async (e) => { e.preventDefault(); if (await act({ action: "adjust", userId: person.id, ...form })) setForm({ date: "", hours: "", note: "" }) }}>
               <div className="field"><label htmlFor="h-date">Date</label><input id="h-date" type="date" className="input" required value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></div>
               <div className="field"><label htmlFor="h-hrs">Hours (minus to subtract)</label><input id="h-hrs" type="number" step="0.25" className="input" required value={form.hours} onChange={(e) => setForm({ ...form, hours: e.target.value })} /></div>

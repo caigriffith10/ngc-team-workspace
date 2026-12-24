@@ -10,6 +10,8 @@ const { complianceStatus } = require("../.test-build/compliance")
 const { passwordMatches, hashPassword, isOldPassword } = require("../.test-build/crypto")
 const { emptyService } = require("../.test-build/types")
 const { cleanSearch } = require("../.test-build/sanitize")
+const { sanitizeCourse, sanitizeGuide } = require("../.test-build/validate")
+const { nameKey } = require("../.test-build/username")
 
 // A pretend Postgres that answers just the statements lib/db.ts sends.
 function fakeDb(data) {
@@ -104,4 +106,15 @@ test("an early sign-out cuts the 3 hours to the time after 9 AM", () => {
   const checkins = [{ id: "u|d", userId: "u", date: "2026-12-23", minutes: 180 }]
   const run = (signOut) => { applySignOuts(checkins, [{ id: "u", name: "Sam Lee" }], [{ date: "2026-12-23", name: "sam  lee", signOut }]); return checkins[0].minutes }
   assert.deepStrictEqual([run("10:30"), run("12:45"), run("08:50")], [90, 180, 0])
+})
+
+test("saving keeps a retired role, so hidden content does not open to everyone", () => {
+  const course = sanitizeCourse({ roles: [], pages: [] }, { roles: ["Officer"] }, ["Volunteer"])
+  const guide = sanitizeGuide({ roles: ["Volunteer"] }, { roles: ["Senior Lead"], files: [] }, ["Volunteer"])
+  assert.deepStrictEqual([course.roles, guide.roles], [["Officer"], ["Senior Lead", "Volunteer"]])
+})
+
+test("names that differ only in spacing or case are the same person", () => {
+  assert.strictEqual(nameKey("Sam  Lee"), nameKey("sam-lee"))
+  assert.notStrictEqual(nameKey("Zoë"), nameKey("Zo"))
 })

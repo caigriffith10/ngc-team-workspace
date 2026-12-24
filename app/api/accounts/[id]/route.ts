@@ -3,7 +3,7 @@ import { hashPassword, passwordMatches } from "@/lib/crypto"
 import { readDB, writeDB } from "@/lib/db"
 import { fail, guard } from "@/lib/session"
 import { countAttempt, forgetAttempts } from "@/lib/throttle"
-import { USERNAME_RULE, cleanUsername, isValidUsername, usernameKey } from "@/lib/username"
+import { USERNAME_RULE, cleanUsername, isValidUsername, nameKey, usernameKey } from "@/lib/username"
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -24,7 +24,11 @@ export async function PATCH(request: Request, { params }: Ctx) {
     if (!passwordMatches(String(b.currentPassword ?? ""), acct.password)) return fail("Your current password isn't right.", 403)
     await forgetAttempts(db, rules)
   }
-  if (typeof b.name === "string" && b.name.trim()) acct.name = b.name.trim().slice(0, 100)
+  if (typeof b.name === "string" && b.name.trim()) {
+    const n = b.name.trim().slice(0, 100)
+    if (n !== acct.name && db.accounts.some((a) => a.id !== id && nameKey(a.name) === nameKey(n))) return fail("Another account already has that name.")
+    acct.name = n
+  }
   if (typeof b.email === "string") {
     const e = b.email.trim().slice(0, 200)
     if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return fail("That email doesn't look right.")
@@ -57,6 +61,7 @@ export async function DELETE(_req: Request, { params }: Ctx) {
   db.completions = db.completions.filter((c) => c.userId !== id)
   db.redos = db.redos.filter((r) => r.userId !== id)
   db.service.absences = db.service.absences.filter((a) => a.userId !== id) // attendance and hours stay: they are history
+  for (const r of [...db.service.checkins, ...db.service.entries]) if (r.userId === id) r.name = acct.name
   for (const x of [...db.courses, ...db.guides]) x.assignedTo = x.assignedTo.filter((u) => u !== id)
   await writeDB(db)
   return NextResponse.json({ ok: true })

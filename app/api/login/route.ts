@@ -32,7 +32,8 @@ export async function POST(request: Request) {
 
   if (!account || !ok) return NextResponse.json({ error: "Incorrect username or password." }, { status: 401 })
 
-  await forgetAttempts(db, rules)
+  for (const [k, slot] of Object.entries(db.throttle)) if (k.startsWith(`ip:${ip}@`)) slot.count--
+  await forgetAttempts(db, rules.slice(1))
   // Passwords saved by the older, readable method become one-way hashes.
   for (const a of db.accounts) if (isOldPassword(a.password)) { const plain = readOldPassword(a.password); if (plain) a.password = hashPassword(plain) }
   await writeDB(db)

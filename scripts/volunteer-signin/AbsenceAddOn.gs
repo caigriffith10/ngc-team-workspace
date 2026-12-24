@@ -4,9 +4,11 @@ function doGet(e) {
   const p = (e && e.parameter) || {};
   if (p.key !== undefined) return feed_(p.key);
   const signin = p.page === 'signin';
-  return HtmlService.createHtmlOutputFromFile(signin ? 'SignIn' : 'Index')
+  const page = HtmlService.createHtmlOutputFromFile(signin ? 'SignIn' : 'Index')
     .setTitle(signin ? 'NextGen Coders Instructor Attendance' : 'NextGen Coders Absence Report')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  // The workspace app shows the sign-in page inside itself; the absence form stays unframeable.
+  return signin ? page.setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL) : page;
 }
 
 // Weekly attendance tabs: replaces the sign-in part of the add-on. Kept as plain code so it can be pasted as-is.
@@ -76,11 +78,15 @@ function write_(sheet, at, rows) {
 // The record holds one set of 5 columns per class date, with the date on top and 1 empty column between sets.
 const SET = 6;
 
+// The title box shows "January 9, 2027"; everywhere else a date is "2027-01-09". Other titles are left as typed.
+const title_ = (date) => /^\d{4}-\d{2}-\d{2}$/.test(date) ? Utilities.formatDate(new Date(date + 'T12:00:00'), ATT.ZONE, 'MMMM d, yyyy') : date;
+const day_ = (title) => /^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(title) ? Utilities.formatDate(new Date(title + ' 12:00:00'), ATT.ZONE, 'yyyy-MM-dd') : title;
+
 function sets_(sheet) {
   const data = sheet.getDataRange().getDisplayValues();
   const out = [];
   for (let c = 0; c < data[0].length; c += SET) {
-    const date = data[0][c];
+    const date = day_(data[0][c]);
     if (date) out.push({ date: date, col: c + 1, rows: data.slice(2).filter((r) => r[c]).map((r) => [date, r[c], r[c + 1] === 'TRUE', r[c + 2], r[c + 3] === 'TRUE', r[c + 4]]) });
   }
   return out;
@@ -100,8 +106,10 @@ function fileDay_(sheet, date, rows) {
   if (moreRows > 0) sheet.insertRowsAfter(sheet.getMaxRows(), moreRows);
   [0, 2, 4].forEach((i) => sheet.getRange(1, col + i, sheet.getMaxRows(), 1).setNumberFormat('@')); // plain text
   [1, 3].forEach((i) => sheet.getRange(1, col + i, sheet.getMaxRows(), 1).setNumberFormat('General')); // boxes can't live in text cells
-  sheet.getRange(1, col).setValue(date);
-  sheet.getRange(1, col, 1, 5).merge().setFontWeight('bold').setHorizontalAlignment('center');
+  sheet.getRange(1, col).setValue(title_(date));
+  sheet.getRange(1, col, 1, 5).merge().setFontWeight('bold').setFontSize(18).setHorizontalAlignment('center')
+    .setVerticalAlignment('middle').setBackground('#cfe2f3').setBorder(true, true, true, true, false, false);
+  sheet.setRowHeight(1, 46);
   sheet.getRange(2, col, 1, 5).setValues([HEADERS.slice(1)]).setFontWeight('bold');
   sheet.getRange(3, col + 1, all.length, 1).insertCheckboxes();
   sheet.getRange(3, col + 3, all.length, 1).insertCheckboxes();
@@ -144,7 +152,10 @@ function weeklyRecord(e) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    archive_(now_('yyyy-MM-dd'));
+    archive_(saturday_(-1));
+    // Today is copied, not moved, so someone can still sign out after 5 PM. The next run or sign-in moves it.
+    const today = now_('yyyy-MM-dd');
+    fileDays_(tab_(ATT.RECORD), rows_(tab_(ATT.LIVE)).filter((r) => r[0] === today));
     addDay_(saturday_(1));
   } finally {
     lock.releaseLock();
@@ -244,6 +255,7 @@ function record_(name, action) {
 function feed_(key) {
   const ok = key === ATT.APP_KEY && ATT.APP_KEY.indexOf('CHANGE-ME') !== 0;
   const out = [];
+  const seen = {}; // today can be in both tabs after 5 PM; "This Week" is read first
   if (ok) {
     const people = {};
     roster_().forEach((v) => { people[v.name] = v; });
@@ -252,9 +264,10 @@ function feed_(key) {
     const rows = (live ? rows_(live) : []).concat(record ? [].concat.apply([], sets_(record).map((s) => s.rows)) : []);
     rows.forEach((r) => {
       const person = people[r[1]] || {};
-      if (r[2]) out.push({ date: r[0], name: r[1], role: person.role || '', grade: person.grade || '', timeIn: r[3], signOut: r[5] });
+      if (r[2] && !seen[r[0] + r[1]] && (seen[r[0] + r[1]] = true)) out.push({ date: r[0], name: r[1], role: person.role || '', grade: person.grade || '', timeIn: r[3], signOut: r[5] });
     });
     out.sort((a, b) => b.date.localeCompare(a.date));
   }
-  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+  // An error, not an empty list, so the app can tell a wrong key from a day with no sign-ins.
+  return ContentService.createTextOutput(JSON.stringify(ok ? out : { error: 'Wrong or unset APP_KEY' })).setMimeType(ContentService.MimeType.JSON);
 }

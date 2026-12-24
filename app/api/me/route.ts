@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { readDB, writeDB } from "@/lib/db"
 import { fail, guard, publicAccount } from "@/lib/session"
+import { nameKey } from "@/lib/username"
 
 export async function GET() {
   const g = await guard()
@@ -19,7 +20,7 @@ export async function PATCH(request: Request) {
   if (typeof body.name === "string") {
     const n = body.name.trim().slice(0, 100)
     if (!n) return fail("Enter a name.")
-    if (n !== me.name && db.accounts.some((a) => a.id !== me.id && a.name.toLowerCase() === n.toLowerCase())) return fail("Someone else already uses that name.")
+    if (n !== me.name && db.accounts.some((a) => a.id !== me.id && nameKey(a.name) === nameKey(n))) return fail("Someone else already uses that name.")
     me.name = n
   }
   if (body.theme === "light" || body.theme === "dark") me.theme = body.theme

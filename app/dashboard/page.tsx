@@ -65,7 +65,7 @@ export default function DashboardHome() {
     { href: "/dashboard/attendance", title: "Attendance", text: isAdmin ? "Check people in, review absences" : "Your classes and absences" },
     { href: "/dashboard/hours", title: "Service Hours", text: "By semester" },
     { href: "/dashboard/compliance", title: "Compliance", text: "Background check and training" },
-    ...(isAdmin ? [{ href: "/dashboard/accounts", title: "Accounts", text: "Logins" }, { href: "/dashboard/problems", title: "Technical problems", text: "Reported by people" }] : []),
+    ...(isAdmin ? [{ href: "/dashboard/sign-in", title: "Volunteer sign-in", text: "Sign volunteers in and out" }, { href: "/dashboard/spreadsheet", title: "Instructor management spreadsheet", text: "Opens Google Sheets", newTab: true }, { href: "/dashboard/accounts", title: "Accounts", text: "Logins" }, { href: "/dashboard/problems", title: "Technical problems", text: "Reported by people" }] : []),
     { href: "/dashboard/settings", title: "Settings", text: "Your name and look" },
   ]
 
@@ -107,7 +107,7 @@ export default function DashboardHome() {
 
       <h2 className="label-caps" style={{ marginTop: "2rem" }}>Go to</h2>
       <div className="blocks3">
-        {blocks.map((l) => <Link key={l.href} href={l.href} className="block3"><strong>{l.title}</strong><span className="muted">{l.text}</span><span className="arrow" aria-hidden="true">→</span></Link>)}
+        {blocks.map((l) => <Link key={l.href} href={l.href} className="block3" {...("newTab" in l ? { target: "_blank", prefetch: false } : {})}><strong>{l.title}</strong><span className="muted">{l.text}</span><span className="arrow" aria-hidden="true">→</span></Link>)}
       </div>
     </main>
   )

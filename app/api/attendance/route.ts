@@ -14,10 +14,13 @@ export async function GET() {
   const isAdmin = g.user.role === "Admin"
   const signOuts = await readSignOuts() // fetched before reading, so the save below starts from fresh data
   const db = await readDB("accounts", "schedule", "service")
-  if (applySignOuts(db.service.checkins, db.accounts, signOuts)) await writeDB(db)
+  if (applySignOuts(db.service.checkins, db.accounts, signOuts ?? [])) await writeDB(db)
   const mine = <T extends { userId: string }>(rows: T[]) => (isAdmin ? rows : rows.filter((r) => r.userId === g.user.id))
+  // Hours of deleted accounts are history: admins still see them.
+  const known = new Set(db.accounts.map((a) => a.id))
+  const gone = isAdmin ? [...new Map([...db.service.checkins, ...db.service.entries].filter((r) => !known.has(r.userId)).map((r) => [r.userId, { id: r.userId, name: `${r.name ?? "Unknown"} (deleted account)` }])).values()] : []
   return NextResponse.json({
-    isAdmin, meId: g.user.id, today: todayET(), schedule: db.schedule,
+    gone, isAdmin, meId: g.user.id, today: todayET(), schedule: db.schedule,
     people: db.accounts.filter((a) => a.role !== "Admin" && (isAdmin || a.id === g.user.id)).map((a) => ({ id: a.id, name: a.name })),
     checkins: mine(db.service.checkins), absences: mine(db.service.absences),
     entries: mine(db.service.entries).map((e) => (isAdmin ? e : { ...e, byName: "" })),

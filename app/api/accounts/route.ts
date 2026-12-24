@@ -3,7 +3,7 @@ import { hashPassword } from "@/lib/crypto"
 import { readDB, writeDB } from "@/lib/db"
 import { fail, guard, publicAccount } from "@/lib/session"
 import { Account, uid } from "@/lib/types"
-import { USERNAME_RULE, cleanUsername, isValidUsername, usernameKey } from "@/lib/username"
+import { USERNAME_RULE, cleanUsername, isValidUsername, nameKey, usernameKey } from "@/lib/username"
 
 export async function GET() {
   const g = await guard(true)
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
 
   const db = await readDB("accounts")
   if (db.accounts.some((a) => usernameKey(a.username) === usernameKey(username))) return fail("That username is already taken.")
-  if (db.accounts.some((a) => a.name.toLowerCase() === name.toLowerCase())) return fail("Another account already has that name.")
+  if (db.accounts.some((a) => nameKey(a.name) === nameKey(name))) return fail("Another account already has that name.")
   const account: Account = { id: uid(), name, username, email, role: "Volunteer", password: hashPassword(password), createdAt: new Date().toISOString() }
   db.accounts.push(account)
   await writeDB(db)

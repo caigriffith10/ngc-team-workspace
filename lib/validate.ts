@@ -77,6 +77,9 @@ const cleanMinutes = (v: unknown): number | null => {
   return v !== null && v !== "" && Number.isFinite(n) && n > 0 ? Math.min(Math.round(n), 600) : null
 }
 
+/** Roles that no longer exist (Officer, Senior Lead...) stay on an item, so it stays hidden until someone picks a current audience. */
+const oldRoles = (have: readonly string[], valid: string[]) => have.filter((r) => !valid.includes(r))
+
 /** Rebuilds a course from untrusted input, keeping only known fields and sane sizes. */
 export function sanitizeCourse(input: any, existing: Course, validRoles: string[]): Course {
   const pages: CoursePage[] = (Array.isArray(input?.pages) ? input.pages : []).slice(0, 50).map((p: any) => ({
@@ -85,7 +88,7 @@ export function sanitizeCourse(input: any, existing: Course, validRoles: string[
     blocks: (Array.isArray(p?.blocks) ? p.blocks : []).slice(0, 100).map(cleanBlock).filter(Boolean) as Block[],
   }))
   const t = Number(input?.minMinutes)
-  const roles = (Array.isArray(input?.roles) ? input.roles : []).filter((r: unknown) => validRoles.includes(r as string))
+  const roles = [...oldRoles(existing.roles, validRoles), ...(Array.isArray(input?.roles) ? input.roles : []).filter((r: unknown) => validRoles.includes(r as string))]
   const assigned = (Array.isArray(input?.assignedTo) ? input.assignedTo : []).filter((x: unknown) => typeof x === "string").slice(0, 500)
   return {
     ...existing,
@@ -129,7 +132,7 @@ export function sanitizeGuide(input: any, existing: Guide, validRoles: string[])
     summary: str(input?.summary, 400),
     html: sanitizeHtml(str(input?.html, 120000), 120000),
     files,
-    roles: (Array.isArray(input?.roles) ? input.roles : []).filter((r: unknown, i: number, a: unknown[]) => validRoles.includes(r as string) && a.indexOf(r) === i),
+    roles: [...new Set<string>([...oldRoles(existing.roles, validRoles), ...(Array.isArray(input?.roles) ? input.roles : []).filter((r: unknown) => validRoles.includes(r as string))])] as Guide["roles"],
     assignedTo: (Array.isArray(input?.assignedTo) ? input.assignedTo : []).filter((x: unknown, i: number, a: unknown[]) => typeof x === "string" && a.indexOf(x) === i).slice(0, 500).map((x: string) => x.slice(0, 40)),
     updatedAt: new Date().toISOString(),
   }

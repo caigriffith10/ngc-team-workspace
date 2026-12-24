@@ -8,7 +8,9 @@ export async function GET() {
   if ("res" in g) return g.res
   if (!process.env.VOLUNTEER_SHEET_URL) return fail("The instructor sign-in form isn't connected yet (VOLUNTEER_SHEET_URL).", 503)
   const text = (v: unknown) => String(v ?? "").slice(0, 100)
-  return NextResponse.json((await readSignOuts()).slice(0, 500).map((r) => ({
+  const rows = await readSignOuts()
+  if (!rows) return fail("Couldn't read the sign-in form, so early sign-outs aren't cutting hours. Check VOLUNTEER_SHEET_URL and its key.", 502)
+  return NextResponse.json(rows.slice(0, 500).map((r) => ({
     date: text(r.date), name: text(r.name), grade: text(r.grade), role: text(r.role), timeIn: text(r.timeIn), timeOut: text(r.signOut),
   })))
 }

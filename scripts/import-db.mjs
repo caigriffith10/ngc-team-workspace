@@ -25,4 +25,4 @@ if (existsSync("data/files")) for (const name of readdirSync("data/files")) {
 }
 console.log("Copied:", Object.entries(out).map(([k, v]) => `${k} (${Array.isArray(v) ? v.length : "-"})`).join(", "))
 console.log("Done. Sign in on the hosted site with your usual admin login.")
-console.log("Reminder: delete the demo accounts (volunteer, officer, seniorlead) on the Accounts page.")
+console.log("Reminder: delete the demo account (volunteer) on the Accounts page.")

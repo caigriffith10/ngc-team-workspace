@@ -12,7 +12,7 @@ The workspace is for NextGen Coders volunteers and instructors. Accounts are cre
 ## What we store about you
 | Information | Why | Who can see it |
 |---|---|---|
-| Name, username, role | To sign you in and show you the right pages | Admins; your name may appear to admins and Senior Leads in lists |
+| Name, username, role | To sign you in and show you the right pages | Admins; your name may appear to admins in lists |
 | Email address (optional) | To match you in the attendance sheet | Admins |
 | Password | To sign you in. Stored encrypted, and **admins can view it** (the organization chose this so admins can help people who are locked out) | Admins |
 | Course activity: quiz answers and scores, written answers, files you upload, time spent, whether an admin confirmed it | To track training | You (your own summary) and admins |

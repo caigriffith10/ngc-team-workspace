@@ -152,7 +152,8 @@ export default function CourseBuilder() {
   const page = course.pages[Math.min(sel, course.pages.length - 1)]
   const pi = course.pages.indexOf(page)
 
-  const patchBlock = (bi: number, patch: Partial<Block>) => edit((c) => { Object.assign(c.pages[pi].blocks[bi], patch) })
+  // By id, not position: an upload can finish after blocks were moved or removed.
+  const patchBlock = (id: string, patch: Partial<Block>) => edit((c) => { for (const p of c.pages) for (const x of p.blocks) if (x.id === id) Object.assign(x, patch) })
   const addBlock = (at: number, type: Block["type"]) => {
     const b = newBlock(type)
     edit((c) => { c.pages[pi].blocks.splice(at, 0, b) })
@@ -275,7 +276,7 @@ export default function CourseBuilder() {
                       </div>
                       {selBlock === b.id ? (
                         <div className="blk-body">
-                          <BlockEditor block={b} onChange={(p) => patchBlock(bi, p)} />
+                          <BlockEditor block={b} onChange={(p) => patchBlock(b.id, p)} />
                         </div>
                       ) : (
                         <div className="blk-view">
