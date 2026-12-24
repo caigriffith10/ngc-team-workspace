@@ -20,11 +20,8 @@
     .student-list { display: grid; gap: 9px; margin-top: 18px; }
     .result { display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; width: 100%; padding: 14px; border: 1px solid #d9e0e9; border-radius: 10px; background: #fff; cursor: pointer; }
     .result.selected { border: 2px solid #2457a7; background: #eaf1fc; padding: 13px; }
-    .name { font-weight: 700; margin-bottom: 5px; }
+    .name { font-weight: 700; }
     .sub { color: #667085; font-size: 12px; }
-    .status { font-size: 11px; font-weight: 700; white-space: nowrap; border-radius: 20px; padding: 6px 8px; background: #eef2f6; }
-    .status.in { background: #e5f5eb; color: #17663e; }
-    .status.out { background: #fce8e6; color: #a12820; }
     .primary { width: 100%; margin-top: 18px; border: 0; border-radius: 9px; padding: 13px; font-weight: 700; color: #fff; background: #2457a7; cursor: pointer; }
     .primary.out { background: #18794e; }
     .primary:disabled { opacity: .45; cursor: not-allowed; }
@@ -53,32 +50,30 @@
   </main>
   <script>
     const el = (id) => document.getElementById(id);
-    let mode = 'IN', selected = null, timer = null, request = 0;
+    let mode = 'IN', selected = null, timer = null, request = 0, people = [];
 
     function notice(text, error) {
       el('notice').textContent = text;
       el('notice').className = 'notice' + (error ? ' error' : '');
       el('notice').hidden = !text;
     }
-    function clearSelection() { selected = null; el('confirm').disabled = true; }
-    function setMode(next) {
-      mode = next;
-      el('modeIn').classList.toggle('active', mode === 'IN');
-      el('modeOut').classList.toggle('active', mode === 'OUT');
-      el('title').textContent = 'Instructor Sign ' + (mode === 'IN' ? 'In' : 'Out');
-      el('confirm').textContent = 'Confirm Sign ' + (mode === 'IN' ? 'In' : 'Out');
-      el('confirm').classList.toggle('out', mode === 'OUT');
-      notice('');
-      search();
-    }
-    function search() {
-      clearSelection();
-      const query = el('search').value.trim(), mine = ++request;
-      if (query.length < 2) { el('list').replaceChildren(); return; }
+    // All names are fetched up front, so matches appear with each letter instead of after a round trip to Google.
+    function load() {
+      const mine = ++request;
       google.script.run
-        .withSuccessHandler((r) => { if (mine === request) show(r.volunteers); })
+        .withSuccessHandler((list) => { if (mine === request) { people = list; show(); } })
         .withFailureHandler((e) => notice(e.message, true))
-        .searchVolunteers(query);
+        .listVolunteers();
+    }
+    // The list shows only names, so the button says what it will do, or why it can't.
+    function updateButton() {
+      const p = selected, button = el('confirm');
+      let label = 'Confirm Sign ' + (mode === 'IN' ? 'In' : 'Out'), off = !p;
+      if (p && p.signedOut) label = 'Undo Sign Out';
+      else if (p && mode === 'IN' && p.signedIn) label = 'Undo Sign In';
+      else if (p && mode === 'OUT' && !p.signedIn) { label = 'Not Signed In'; off = true; }
+      button.textContent = label;
+      button.disabled = off;
     }
     function add(parent, tag, className, text) {
       const node = document.createElement(tag);
@@ -86,36 +81,55 @@
       parent.appendChild(node);
       return node;
     }
-    function show(people) {
+    function show() {
+      const query = el('search').value.trim().toLowerCase();
+      const found = query ? people.filter((p) => p.name.toLowerCase().indexOf(query) >= 0).slice(0, 12) : [];
+      selected = (selected && found.filter((p) => p.name === selected.name)[0]) || null;
       el('list').replaceChildren();
-      if (!people.length) add(el('list'), 'div', 'sub', 'No matching instructors found.');
-      people.forEach((p) => {
-        const button = add(el('list'), 'button', 'result');
+      if (query && people.length && !found.length) add(el('list'), 'div', 'sub', 'No matching instructors found.');
+      found.forEach((p) => {
+        const button = add(el('list'), 'button', 'result' + (p === selected ? ' selected' : ''));
         button.type = 'button';
-        const left = add(button, 'div', '');
-        add(left, 'div', 'name', p.name);
-        add(left, 'div', 'sub', p.role);
-        const state = p.signedOut ? ['Signed out', ' out'] : p.signedIn ? [mode === 'IN' ? 'Already signed in' : 'On site', ' in'] : ['Not signed in', ''];
-        add(button, 'span', 'status' + state[1], state[0]);
-        button.onclick = () => {
-          document.querySelectorAll('.result').forEach((b) => b.classList.remove('selected'));
-          button.classList.add('selected');
-          selected = p;
-          el('confirm').disabled = mode === 'IN' ? p.signedIn : !p.signedIn || p.signedOut;
-        };
+        add(button, 'div', 'name', p.name);
+        button.onclick = () => { selected = p; show(); };
       });
+      updateButton();
+    }
+    function setMode(next) {
+      mode = next;
+      el('modeIn').classList.toggle('active', mode === 'IN');
+      el('modeOut').classList.toggle('active', mode === 'OUT');
+      el('title').textContent = 'Instructor Sign ' + (mode === 'IN' ? 'In' : 'Out');
+      el('confirm').classList.toggle('out', mode === 'OUT');
+      selected = null;
+      notice('');
+      show();
+      load();
     }
     el('modeIn').onclick = () => setMode('IN');
     el('modeOut').onclick = () => setMode('OUT');
-    el('search').oninput = () => { el('search').value = el('search').value.replace(/[<>]/g, ''); notice(''); clearTimeout(timer); timer = setTimeout(search, 250); };
+    el('search').oninput = () => {
+      el('search').value = el('search').value.replace(/[<>]/g, '');
+      notice('');
+      selected = null;
+      show();
+      clearTimeout(timer);
+      timer = setTimeout(load, 400); // picks up sign-ins made on other phones
+    };
     el('confirm').onclick = () => {
       if (!selected) return;
+      const action = el('confirm').textContent;
+      if (action.indexOf('Undo') === 0 && !confirm(action + ' for ' + selected.name + '?')) return; // it erases a recorded time
       el('confirm').disabled = true;
       const run = google.script.run
-        .withSuccessHandler((r) => { notice(r.message); el('search').value = ''; search(); })
-        .withFailureHandler((e) => notice(e.message, true));
-      if (mode === 'IN') run.checkInVolunteer(selected.name); else run.signOutVolunteer(selected.name);
+        .withSuccessHandler((r) => { notice(r.message); el('search').value = ''; selected = null; show(); load(); })
+        .withFailureHandler((e) => { notice(e.message, true); load(); });
+      if (selected.signedOut) run.undoSignOut(selected.name);
+      else if (action === 'Undo Sign In') run.undoSignIn(selected.name);
+      else if (mode === 'IN') run.checkInVolunteer(selected.name);
+      else run.signOutVolunteer(selected.name);
     };
+    load();
   </script>
 </body>
 </html>

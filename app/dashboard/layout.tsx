@@ -11,7 +11,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <div className="dash">
       <ThemeSync theme={user.theme} />
       <MobileTables />
-      <DashboardNav canReport={user.role !== "Admin"} />
+      <DashboardNav canReport={!user.root} />
       {children}
     </div>
   )

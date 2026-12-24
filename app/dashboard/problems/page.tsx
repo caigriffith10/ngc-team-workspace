@@ -14,9 +14,14 @@ export default function ProblemsPage() {
     try { await api("/api/problems", send("PATCH", { id, done })); await load() } catch (e) { setError((e as Error).message) }
   }
 
+  async function clear() {
+    if (!confirm("Clear every report, fixed or not? This can't be undone.")) return
+    try { await api("/api/problems", send("DELETE")); await load() } catch (e) { setError((e as Error).message) }
+  }
+
   return (
     <main className="dash-main">
-      <div className="page-title"><div><h1>Technical problems</h1><p>What people reported about the app.</p></div></div>
+      <div className="page-title"><div><h1>Technical problems</h1><p>What people reported about the app.</p></div>{!!list?.length && <div className="btn-row"><button className="btn btn-outline" onClick={clear}>Clear List</button></div>}</div>
       {error && <p className="form-error">{error}</p>}
       <div className="panel table-wrap">
         <table className="table">

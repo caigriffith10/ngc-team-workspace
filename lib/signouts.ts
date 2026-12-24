@@ -1,15 +1,19 @@
 import type { Checkin, ScheduleDay } from "./types"
-import { nameKey } from "./username"
+import { nameKey, usernameKey } from "./username"
 
-export type SignOut = { date: string; name: string; hours: number; signOut: string; grade?: string; role?: string; timeIn?: string }
+export type SignOut = { date: string; name: string; username?: string; hours: number; signOut: string; grade?: string; role?: string; timeIn?: string }
 
 /** Gives each volunteer the hours listed in the sheet's "Hours Log" tab. Returns true if anything changed. */
-export function applySignOuts(checkins: Checkin[], accounts: { id: string; name: string; sheetName?: string }[], rows: SignOut[]): boolean {
+export function applySignOuts(checkins: Checkin[], accounts: { id: string; name: string; sheetName?: string; username?: string }[], rows: SignOut[]): boolean {
   let changed = false
+  const owner = new Map<string, string>() // who each row went to, so a corrected username takes the hours back from the wrong person
   for (const r of rows) {
     const from = nameKey(r.name)
-    const same = accounts.filter((a) => nameKey(a.sheetName || a.name) === from)
+    // The username from the sheet's "App Users" tab wins; without one (or with a stale one) the name decides.
+    const user = r.username ? accounts.filter((a) => usernameKey(a.username ?? "") === usernameKey(r.username!)) : []
+    const same = user.length === 1 ? user : accounts.filter((a) => nameKey(a.sheetName || a.name) === from)
     if (same.length !== 1 || !/^\d{4}-\d{2}-\d{2}$/.test(r.date) || !Number.isFinite(r.hours)) continue
+    owner.set(`${r.date}|${from}`, same[0].id)
     const id = `${same[0].id}|${r.date}`
     const minutes = Math.max(0, Math.min(24 * 60, Math.round(r.hours * 60)))
     const signOut = /^\d{1,2}:\d{2}/.test(r.signOut) ? r.signOut : undefined
@@ -26,7 +30,9 @@ export function applySignOuts(checkins: Checkin[], accounts: { id: string; name:
   const still = new Set(rows.map((r) => `${r.date}|${nameKey(r.name)}`))
   for (let i = checkins.length - 1; i >= 0; i--) {
     const c = checkins[i]
-    if (c.byName !== "Spreadsheet" || c.removed || !c.from || !listed.has(c.date) || still.has(`${c.date}|${c.from}`)) continue
+    if (c.byName !== "Spreadsheet" || c.removed || !c.from || !listed.has(c.date)) continue
+    const now = owner.get(`${c.date}|${c.from}`)
+    if (still.has(`${c.date}|${c.from}`) && (!now || now === c.userId)) continue
     checkins.splice(i, 1)
     changed = true
   }

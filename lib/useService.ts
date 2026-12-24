@@ -10,10 +10,8 @@ export type ServicePayload = {
   meId: string
   meName: string
   people: { id: string; name: string; role: string }[]
-  sheet: { connected: true; fetchedAt: string } | { connected: false; message: string; fetchedAt: string }
+  sheet: { connected: true } | { connected: false; message: string }
   sessions: SheetSession[]
-  attendance: never[] // attendance has its own page
-  schedule: { date: string; title: string }[]
   service: ServiceData
 }
 

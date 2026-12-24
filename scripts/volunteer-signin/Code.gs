@@ -148,14 +148,14 @@ function doGet(e) {
 
 const ATT = {
   ZONE: 'America/New_York',
-  MAX_RESULTS: 12,
   CLASS_END: '12:00', // signing out before this ticks "Left Early"
   RECORD: 'Attendance Record', // one column set per class date, newest at A1; safe to tick by hand
   SCHEDULE: 'Class Schedule',  // class dates to import, all in column A; with none coming up, every Saturday counts
-  SCHEDULE_HEAD: 'Import Dates (mon/day, like Jan 9 or 1/9)',
+  SCHEDULE_HEAD: 'Import Dates (mm/dd/yy, like 11/14/26)',
   TEST_DAY: '2026-12-23',      // the "TEST" block: takes sign-ins this one day and never counts as hours
   HOURS: 'Hours Log',          // one row per person per class day, written after 5 PM; the app reads this
   TOTALS: 'Service Hours',     // two columns: each instructor and their total, added up from the log
+  USERS: 'App Users',          // name and app username, so hours reach the right account; only A and B are ever read
   SIGN_OUT_BY: '12:30'         // anyone still signed in is signed out at this time
 };
 const HEADERS = ['Date', 'Instructor', 'Present', 'Time In', 'Left Early', 'Time Out'];
@@ -190,6 +190,10 @@ function tab_(name) {
     sheet.getRange(1, 1).setValue(ATT.SCHEDULE_HEAD).setFontWeight('bold');
     sheet.setFrozenRows(1);
   }
+  if (name === ATT.USERS) {
+    sheet.getRange(1, 1, 1, 2).setValues([['Name', 'App Username']]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
   if (name === ATT.HOURS) {
     ['A:A', 'D:D', 'E:E'].forEach((c) => sheet.getRange(c).setNumberFormat('@'));
     sheet.getRange(1, 1, 1, 5).setValues([['Date', 'Instructor', 'Hours', 'Time In', 'Time Out']]).setFontWeight('bold');
@@ -214,24 +218,18 @@ function date_(text) {
   return /\d{4}/.test(text) && !isNaN(d) ? Utilities.formatDate(d, ATT.ZONE, 'yyyy-MM-dd') : '';
 }
 
-// Column A of "Class Schedule", typed as month and day ("Jan 9", "Jan/9" or "1/9"). The year is this one, or next year when that would
-// be more than half a year ago. Anything else is reported back as bad.
+// Column A of "Class Schedule", typed as mm/dd/yy (11/14/26 or 11/14/2026). Anything else is reported back as bad.
 function schedule_() {
   const sheet = book_().getSheetByName(ATT.SCHEDULE);
   const rows = sheet ? sheet.getDataRange().getDisplayValues() : [];
-  const year = Number(now_('yyyy'));
-  const old = Utilities.formatDate(new Date(Date.now() - 183 * 86400000), ATT.ZONE, 'yyyy-MM-dd');
   const pad = (n) => ('0' + n).slice(-2);
   const dates = {}, bad = [];
   rows.slice(1).forEach((r, i) => {
     const text = String(r[0] || '').trim();
     if (!text) return;
-    const m = text.match(/^(\d{1,2}|[a-z]{3,9})(?:\.?\s*\/\s*|\.?\s+)(\d{1,2})$/i);
-    const month = !m ? 0 : /^\d/.test(m[1]) ? Number(m[1])
-      : ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'].findIndex((n) => n.indexOf(m[1].toLowerCase()) === 0) + 1;
-    if (month) {
-      const day = Number(m[2]);
-      const y = year + '-' + pad(month) + '-' + pad(day) < old ? year + 1 : year;
+    const m = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
+    if (m) {
+      const month = Number(m[1]), day = Number(m[2]), y = Number(m[3].length === 2 ? '20' + m[3] : m[3]);
       const real = new Date(Date.UTC(y, month - 1, day, 12));
       if (real.getUTCMonth() === month - 1 && real.getUTCDate() === day) return void (dates[y + '-' + pad(month) + '-' + pad(day)] = true);
     }
@@ -294,6 +292,7 @@ function fileDay_(sheet, date, rows) {
   const sets = sets_(sheet);
   const same = sets.filter((s) => s.date === date)[0];
   let col = same && same.col;
+  if (same) clearBox_(sheet, same); // the names may grow into the rows it used
   if (!same) {
     const older = sets.filter((s) => !(/^\d/.test(s.date) && s.date > date))[0];
     col = older ? older.col : sets.length * SET + 1;
@@ -365,8 +364,9 @@ function signOutAll(e) {
   lock.waitLock(30000);
   try {
     const sheet = book_().getSheetByName(ATT.RECORD);
-    Object.values(today_()).filter((m) => m.signedIn && !m.signedOut)
-      .forEach((m) => sheet.getRange(m.row, m.col + 4).setValue(ATT.SIGN_OUT_BY));
+    const here = Object.values(today_()).filter((m) => m.signedIn && !m.signedOut);
+    here.forEach((m) => sheet.getRange(m.row, m.col + 4).setValue(ATT.SIGN_OUT_BY));
+    if (here.length) showHours_(here[0].col);
   } finally {
     SpreadsheetApp.flush();
     lock.releaseLock();
@@ -374,22 +374,36 @@ function signOutAll(e) {
 }
 
 // Classes run 9 to 12: the hours are time in to time out, inside those times. A blank counts as on time.
-function hours_(timeIn, timeOut) {
+function hours_(timeIn, timeOut, anyTime) { // anyTime: the TEST block, which counts for nothing
   const minutes = (text, blank) => {
     const m = String(text).match(/^(\d{1,2}):(\d{2})\s*(?::\d{2}\s*)?([ap])?/i);
     if (!m) return blank;
     let h = Number(m[1]);
     if (m[3] ? m[3].toLowerCase() === 'p' && h < 12 : h < 7) h += 12;
-    return Math.max(540, Math.min(720, h * 60 + Number(m[2])));
+    const total = h * 60 + Number(m[2]);
+    return anyTime ? total : Math.max(540, Math.min(720, total));
   };
   return Math.round(Math.max(0, minutes(timeOut, 720) - minutes(timeIn, 540)) / 60 * 100) / 100;
 }
 
 // Under a closed day's names: what each person earned that day, and the total.
-function hoursBox_(sheet, set) {
-  const rows = set.rows.filter((r) => r[2]).map((r) => [r[1], hours_(r[3], r[5])]);
-  rows.push(['Total', Math.round(rows.reduce((t, r) => t + r[1], 0) * 100) / 100]);
+// Clears every row a day's hours box could have used and says where the box starts.
+function clearBox_(sheet, set) {
   const top = Math.max(1, ...set.rows.map((r) => r.row)) + 2;
+  const height = Math.min(set.rows.length + 2, sheet.getMaxRows() - top + 1);
+  if (height > 0) sheet.getRange(top, set.col, height, 5).breakApart().clearContent().clearFormat();
+  return top;
+}
+function showHours_(col) {
+  const sheet = book_().getSheetByName(ATT.RECORD);
+  hoursBox_(sheet, sets_(sheet).filter((s) => s.col === col)[0], true);
+}
+// During the day (live) the box lists who has signed out; at 5 PM everyone who was there.
+function hoursBox_(sheet, set, live) {
+  const rows = set.rows.filter((r) => r[2] && (!live || r[5])).map((r) => [r[1], hours_(r[3], r[5], set.date === ATT.TEST_DAY)]);
+  const top = clearBox_(sheet, set);
+  if (live && !rows.length) return;
+  rows.push(['Total', Math.round(rows.reduce((t, r) => t + r[1], 0) * 100) / 100]);
   const more = top + rows.length - sheet.getMaxRows();
   if (more > 0) sheet.insertRowsAfter(sheet.getMaxRows(), more);
   sheet.getRange(top, set.col).setValue('Service Hours');
@@ -437,6 +451,7 @@ function closeDay(e) {
     const today = now_('yyyy-MM-dd');
     const record = book_().getSheetByName(ATT.RECORD);
     if (!record) return;
+    users_();
     const sheet = tab_(ATT.HOURS);
     const have = {};
     sheet.getDataRange().getDisplayValues().forEach((r) => { const d = date_(r[0]); if (d) (have[d] = have[d] || {})[r[1]] = true; });
@@ -460,6 +475,15 @@ function closeDay(e) {
 
 // Run once from the editor. Safe to run again. The web page can call it too, so it only adds what is missing.
 // shortcut: a timer that exists is left alone; to change its time, delete it under Triggers first.
+// Adds any roster name the "App Users" tab is missing. Usernames are typed there by a person and never changed here.
+function users_() {
+  const sheet = tab_(ATT.USERS);
+  const rows = sheet.getDataRange().getDisplayValues();
+  const have = rows.map((r) => String(r[0]).trim());
+  const add = roster_().filter((v) => have.indexOf(v.name) < 0).map((v) => [v.name, '']);
+  if (add.length) sheet.getRange(rows.length + 1, 1, add.length, 2).setValues(add);
+}
+
 function setup() {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -467,6 +491,7 @@ function setup() {
     scheduleColumn_();
     tab_(ATT.RECORD);
     tab_(ATT.HOURS);
+    users_();
     tallies_(now_('yyyy-MM-dd'));
     ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === 'weeklyRecord').forEach((t) => ScriptApp.deleteTrigger(t));
     const have = ScriptApp.getProjectTriggers().map((t) => t.getHandlerFunction());
@@ -492,16 +517,15 @@ function today_() {
   return map;
 }
 
-function searchVolunteers(query) {
-  query = String(query || '').trim().toLowerCase();
-  if (query.length < 2) return { volunteers: [], totalMatches: 0 };
+// Every name with today's status. The page filters them as you type and shows the name only.
+function listVolunteers() {
   const today = today_();
-  const matches = roster_()
-    .filter((v) => v.name.toLowerCase().indexOf(query) >= 0)
-    .map((v) => ({ name: v.name, role: v.role, signedIn: !!(today[v.name] && today[v.name].signedIn), signedOut: !!(today[v.name] && today[v.name].signedOut) }));
-  return { volunteers: matches.slice(0, ATT.MAX_RESULTS), totalMatches: matches.length };
+  return roster_().map((v) => ({ name: v.name, signedIn: !!(today[v.name] && today[v.name].signedIn), signedOut: !!(today[v.name] && today[v.name].signedOut) }));
 }
 
+// Takes back today's sign-out while class is on: clears Left Early and Time Out, so they are on site again.
+function undoSignOut(name) { return record_(name, 'undo'); }
+function undoSignIn(name) { return record_(name, 'undoIn'); }
 function checkInVolunteer(name) { return record_(name, 'in'); }
 function signOutVolunteer(name) { return record_(name, 'out'); }
 
@@ -524,11 +548,24 @@ function record_(name, action) {
       sheet.getRange(mine.row, mine.col + 2).setValue(now_('HH:mm'));
       return { message: person.name + ' is now signed in.' };
     }
+    if (action === 'undo' || action === 'undoIn') {
+      const out = action === 'undo';
+      if (!(mine && (out ? mine.signedOut : mine.signedIn))) return { message: person.name + ' is not signed ' + (out ? 'out.' : 'in.') };
+      if (!out && mine.signedOut) throw new Error('Undo the sign-out first.');
+      if (now_('yyyy-MM-dd') !== ATT.TEST_DAY && now_('HH:mm') >= ATT.SIGN_OUT_BY) throw new Error('Class is over, so this can\'t be undone. Ask an admin.');
+      // Clears Left Early and Time Out for a sign-out, Present and Time In for a sign-in.
+      const record = tab_(ATT.RECORD), at = mine.col + (out ? 3 : 1);
+      record.getRange(mine.row, at).setValue(false);
+      record.getRange(mine.row, at + 1).clearContent();
+      if (out) showHours_(mine.col);
+      return { message: (out ? 'Sign-out' : 'Sign-in') + ' undone. ' + person.name + (out ? ' is signed in again.' : ' is not signed in.') };
+    }
     if (mine.signedOut) return { message: person.name + ' is already signed out.' };
     const time = now_('HH:mm');
     const sheet = tab_(ATT.RECORD);
     sheet.getRange(mine.row, mine.col + 3).setValue(time < ATT.CLASS_END);
     sheet.getRange(mine.row, mine.col + 4).setValue(time);
+    showHours_(mine.col);
     return { message: person.name + ' has been signed out.' };
   } finally {
     SpreadsheetApp.flush();
@@ -549,11 +586,13 @@ function feed_(key, what) {
   if (sheet) {
     const people = {};
     roster_().forEach((v) => { people[v.name] = v; });
+    const users = {}, list = book_().getSheetByName(ATT.USERS);
+    if (list) list.getDataRange().getDisplayValues().slice(1).forEach((r) => { users[String(r[0]).trim()] = String(r[1] || '').trim(); });
     sheet.getDataRange().getDisplayValues().forEach((r) => {
       const date = date_(r[0]);
       if (!date || !r[1] || r[2] === '') return;
       const person = people[r[1]] || {};
-      out.push({ date: date, name: r[1], hours: Number(r[2]), role: person.role || '', grade: person.grade || '', timeIn: r[3], signOut: r[4] });
+      out.push({ date: date, name: r[1], username: users[r[1]] || '', hours: Number(r[2]), role: person.role || '', grade: person.grade || '', timeIn: r[3], signOut: r[4] });
     });
     out.sort((a, b) => b.date.localeCompare(a.date));
   }

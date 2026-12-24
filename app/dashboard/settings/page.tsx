@@ -55,7 +55,7 @@ export default function SettingsPage() {
 
   return (
     <main className="dash-main">
-      <div className="page-title"><div><h1>Settings</h1><p>{me ? `${me.name} · ${me.role}` : ""}</p></div></div>
+      <div className="page-title"><div><h1>Settings</h1><p>{me ? `${me.name} · ${me.root ? "Root" : me.role}` : ""}</p></div></div>
 
       <section className="panel setting">
         <h2>Appearance</h2>

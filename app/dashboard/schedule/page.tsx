@@ -25,6 +25,7 @@ export default function SchedulePage() {
   const today = todayET()
   const [found, setFound] = useState<{ add: string[]; remove: string[]; bad: string[] } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [help, setHelp] = useState(false)
   const [version, setVersion] = useState(0) // remounts the editor after an import
   const [unsaved, setUnsaved] = useState(false) // edits not saved yet
 
@@ -83,7 +84,7 @@ export default function SchedulePage() {
           <h1>Schedule</h1>
           <p>Every class date. Can&apos;t make one? Use Report absence.</p>
         </div>
-        {isAdmin && tab === "schedule" && <div className="btn-row"><button className="btn btn-outline" disabled={busy} onClick={() => fromSheet()}>{busy ? "Checking..." : "Import Dates"}</button></div>}
+        {isAdmin && tab === "schedule" && <div className="btn-row"><button className="btn btn-outline" disabled={busy} onClick={() => fromSheet()}>{busy ? "Checking..." : "Import Dates"}</button><button className="btn btn-outline info-btn" aria-label="How to import dates" title="How to import dates" onClick={() => setHelp(true)}>i</button></div>}
       </div>
 
       {isAdmin && (
@@ -114,11 +115,25 @@ export default function SchedulePage() {
           )}
         </>
       )}
+      {help && (
+        <Modal title="How To Import Dates" onClose={() => setHelp(false)}>
+          <ol style={{ margin: 0, paddingLeft: "1.25rem", lineHeight: 1.7 }}>
+            <li>Open the spreadsheet with the button below.</li>
+            <li>Open the “Class Schedule” tab.</li>
+            <li>In column A, type one class date per row as mm/dd/yy, like 11/14/26.</li>
+            <li>Come back here, click Import Dates, then OK, Publish.</li>
+          </ol>
+          <div className="modal-actions">
+            <button className="btn btn-outline" onClick={() => setHelp(false)}>Close</button>
+            <a className="btn btn-green" href="/dashboard/spreadsheet" target="_blank" rel="noreferrer">Open Spreadsheet</a>
+          </div>
+        </Modal>
+      )}
       {found && (
         <Modal title="Schedule from the spreadsheet" onClose={() => setFound(null)}>
           {found.bad.length > 0 && (
             <div className="notice warn">
-              <strong>Wrong date format. Use month and day, like Jan 9 or 1/9. These were skipped:</strong>
+              <strong>Wrong date format. Use mm/dd/yy, like 11/14/26. These were skipped:</strong>
               <ul style={{ margin: 0 }}>{found.bad.map((b) => <li key={b}>{b}</li>)}</ul>
               Nothing is removed until they are fixed.
             </div>

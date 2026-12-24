@@ -4,7 +4,7 @@ const assert = require("node:assert")
 const { createHash } = require("node:crypto")
 const { readDB, writeDB, putFile, getFile, _setQueryForTests } = require("../.test-build/db")
 const { countAttempt, forgetAttempts } = require("../.test-build/throttle")
-const { hoursFor, csvCell, toSessions, calcSession, clearReviewed, accountDenial } = require("../.test-build/service")
+const { fallAndSpring, minutesIn, hoursFor, csvCell, toSessions, calcSession, clearReviewed, accountDenial } = require("../.test-build/service")
 const { applySignOuts, planImport, renameAccount } = require("../.test-build/signouts")
 const { passwordMatches, hashPassword, isOldPassword } = require("../.test-build/crypto")
 const { emptyService } = require("../.test-build/types")
@@ -168,6 +168,28 @@ test("hours go to the account assigned that sheet name", () => {
   assert.deepStrictEqual(checkins.map((c) => c.userId), ["a"])
 })
 
+test("sheet hours follow the username on the App Users tab before the name", () => {
+  const people = [{ id: "a", name: "Samuel Lee", username: "slee" }, { id: "b", name: "Sam Lee", username: "samlee" }]
+  const checkins = []
+  const run = (username) => { applySignOuts(checkins, people, [{ date: "2027-01-09", name: "Sam Lee", username, hours: 3, signOut: "" }]); return checkins.map((c) => c.userId) }
+  assert.deepStrictEqual(run("SLee"), ["a"])
+  assert.deepStrictEqual(run("samlee"), ["b"]) // a wrong username gets fixed on the sheet: the hours move, nobody keeps a copy
+  assert.deepStrictEqual(run("gone"), ["b"]) // a username nobody has falls back to the name
+})
+
+test("Manage Admins lists every account but root and sheet names without a login, and works out who to add and remove", () => {
+  const { adminChoices, adminChanges } = require("../.test-build/username")
+  const accounts = [{ id: "r", name: "Robin Vale", role: "Volunteer", sheetName: "Rob Vale" }, { id: "a", name: "Ada Stone", role: "Admin" }, { id: "x", name: "root", role: "Admin", root: true }]
+  const choices = adminChoices(accounts, ["rob  vale", "ADA STONE", "Root", "Dana Reed", "dana reed", " "])
+  assert.deepStrictEqual(choices, [
+    { id: "a", name: "Ada Stone", admin: true, login: true },
+    { name: "Dana Reed", admin: false, login: false },
+    { id: "r", name: "Robin Vale", admin: false, login: true },
+  ])
+  assert.deepStrictEqual(adminChanges(choices, ["Ada Stone"]), { add: [], remove: [] })
+  assert.deepStrictEqual(adminChanges(choices, ["Dana Reed", "Robin Vale"]), { add: ["Dana Reed", "Robin Vale"], remove: ["a"] })
+})
+
 test("a list of names becomes logins: usernames numbered when shared, admins only by the root, nobody doubled", () => {
   process.env.AUTH_SECRET = "test-secret-for-this-run-only-0123456789"
   const { addFromList } = require("../.test-build/bulk")
@@ -227,4 +249,19 @@ test("admins manage volunteers and themselves; only the root manages admins and 
   assert.ok(accountDenial(admin, vol, "Admin"))
   assert.ok(accountDenial(root, { id: "r", role: "Admin", root: true }, "Volunteer"))
   assert.strictEqual(accountDenial(root, vol, "Admin"), "")
+})
+
+test("times typed by hand in the sheet with AM or PM are read", () => {
+  const { toMin, fmtTime } = require("../.test-build/service")
+  assert.deepStrictEqual(["09:00", "9:00 AM", "12:30 pm", "12:05 a.m.", "1:15:00 PM", "13:00 PM", "soon"].map(toMin), [540, 540, 750, 5, 795, null, null])
+  assert.strictEqual(fmtTime("12:30 PM"), "12:30 PM")
+})
+
+test("hours are split into the latest Fall and the latest Spring", () => {
+  const names = (today) => fallAndSpring(today).map((x) => x.label)
+  assert.deepStrictEqual(names("2026-12-23"), ["Spring 2026", "Fall 2026"])
+  assert.deepStrictEqual(names("2027-02-01"), ["Fall 2026", "Spring 2027"])
+  assert.deepStrictEqual(names("2027-07-01"), ["Fall 2026", "Spring 2027"])
+  const lines = [{ kind: "adjust", date: "2026-12-05", minutes: 60 }, { kind: "adjust", date: "2026-03-07", minutes: 30 }, { kind: "adjust", date: "2026-07-11", minutes: 15 }]
+  assert.deepStrictEqual(fallAndSpring("2026-12-23").map((x) => minutesIn(lines, x.key)), [30, 60])
 })

@@ -2,8 +2,6 @@
 // Attendance and service hours: hours come from the spreadsheet; admins can change them.
 import { type Checkin, type HoursEntry, type HoursRequest, type ServiceData, type SheetSession } from "./types"
 
-export const SESSION_MINUTES = 180
-
 /** The student attendance script (its own spreadsheet). */
 export const STUDENT_SIGN_IN_URL = "https://tinyurl.com/nextgen-attendance"
 
@@ -17,8 +15,10 @@ export const VOLUNTEER_SIGN_IN_URL = `${ABSENCE_URL}?page=signin`
 export const todayET = (): string => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date())
 
 export const toMin = (t: string): number | null => {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(t)
-  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(?:([ap])\.?m\.?)?$/i.exec(t) // AM/PM: typed by hand into the sheet
+  if (!m || (m[3] && (Number(m[1]) < 1 || Number(m[1]) > 12))) return null
+  const h = m[3] ? (Number(m[1]) % 12) + (m[3].toLowerCase() === "p" ? 12 : 0) : Number(m[1])
+  return h * 60 + Number(m[2])
 }
 export const minToTime = (n: number) => `${String(Math.floor(n / 60) % 24).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`
 
@@ -123,8 +123,12 @@ export function groupBySemester(lines: HoursLine[]): SemesterGroup[] {
   }
   return [...map.values()].sort((a, b) => (a.semester.key < b.semester.key ? 1 : -1))
 }
-/** Hours earned in the semester that today falls in. */
-export const semesterMinutes = (lines: HoursLine[], today: string) => lines.filter((l) => semesterOf(l.date).key === semesterOf(today).key).reduce((t, l) => t + lineMinutes(l), 0)
+/** The latest Fall and Spring that have started, oldest first: Dec 2026 gives Spring 2026 and Fall 2026, Feb 2027 gives Fall 2026 and Spring 2027. */
+export function fallAndSpring(today: string): Semester[] {
+  const y = Number(today.slice(0, 4)), fallYear = Number(today.slice(5, 7)) >= 8 ? y : y - 1
+  return [semesterOf(`${y}-01-01`), semesterOf(`${fallYear}-08-01`)].sort((a, b) => (a.key < b.key ? -1 : 1))
+}
+export const minutesIn = (lines: HoursLine[], key: string) => lines.filter((l) => semesterOf(l.date).key === key).reduce((t, l) => t + lineMinutes(l), 0)
 
 // ---------- retention ----------
 /** Reviewed (approved or denied) requests are removed this many days after they were reviewed. Pending ones are never removed. */

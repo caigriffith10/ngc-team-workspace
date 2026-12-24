@@ -125,6 +125,7 @@ h1, h2, h3 { font-family: var(--font-heading); }
 .btn-blue:hover:not(:disabled) { background: #335d9a; }
 .btn-outline { background: var(--surface); color: var(--text); border-color: var(--border); }
 .btn-outline:hover:not(:disabled) { background: var(--surface-2); }
+.info-btn { width: 2.5rem; padding: 0; border-radius: 50%; font-family: Georgia, serif; font-style: italic; font-size: 1.15rem; }
 .btn-danger { background: var(--surface); color: var(--danger); border-color: var(--border); }
 .btn-danger:hover:not(:disabled) { background: var(--t-red-bg); }
 .btn-inline { /* kept for older markup: buttons are already content-sized */ }
@@ -617,8 +618,7 @@ h1, h2, h3 { letter-spacing: -.01em; }
   .site-header .logo img, .site-header .logo-badge { width: 34px; height: 34px; }
   .site-header .logo-text { font-size: 12.5px; letter-spacing: .1em; }
   .site-header .nav-user { order: 2; margin-left: auto; gap: .4rem; }
-  .site-header .nav { order: 3; flex: 0 0 100%; margin: 0 -1rem; padding: 0 1rem; border-top: 1px solid var(--border); flex-wrap: nowrap; overflow-x: auto; gap: .1rem; scrollbar-width: none; }
-  .site-header .nav::-webkit-scrollbar { display: none; }
+  .site-header .nav { order: 3; flex: 0 0 100%; margin: 0 -1rem; padding: 0 1rem; border-top: 1px solid var(--border); flex-wrap: wrap; gap: .1rem; }
   .nav-link { white-space: nowrap; padding: .65rem .7rem; font-size: .85rem; border-radius: 0; background: none; border-bottom: 2px solid transparent; }
   .nav-link:hover { background: none; }
   .nav-link.active { background: none; color: var(--text); border-bottom-color: var(--nav-active-bg); }
@@ -668,9 +668,10 @@ h1, h2, h3 { letter-spacing: -.01em; }
 
 /* ---------- Phones: tabs, tables, forms ---------- */
 @media (max-width: 640px) {
-  .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 0; }
-  .tabs::-webkit-scrollbar { display: none; }
+  .tabs { gap: 0; }
   .tab { white-space: nowrap; flex: none; padding: .7rem .8rem; }
+  .form-row .field { flex: 1 1 100%; min-width: 0; }
+  a.chip { padding-top: .5rem; padding-bottom: .5rem; } /* big enough to tap */
   
   
   

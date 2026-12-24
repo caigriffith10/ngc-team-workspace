@@ -9,7 +9,7 @@ import SemesterPanels from "@/components/SemesterPanels"
 import WhoPicker, { Who, emptyWho, whoCount } from "@/components/WhoPicker"
 import { Pill } from "@/components/StatusPill"
 import { saveAllHoursPdf, saveHoursPdf } from "@/lib/hoursRender"
-import { HoursLine, Now, fmtDate, fmtHM, fmtHours, fmtTime, groupBySemester, hoursFor, lineMinutes, minToTime, semesterLabelOf, semesterMinutes, semesterOf, toMin } from "@/lib/service"
+import { HoursLine, Now, fmtDate, fmtHM, fmtHours, fmtTime, groupBySemester, hoursFor, lineMinutes, minToTime, semesterLabelOf, fallAndSpring, minutesIn, semesterOf, toMin } from "@/lib/service"
 import { RequestStatus } from "@/lib/types"
 import { ServicePayload, useRunner, useService } from "@/lib/useService"
 
@@ -83,7 +83,6 @@ function MyHours({ data, now, act, load, refreshing, modeBar }: { data: ServiceP
   const [asking, setAsking] = useState(false)
   const [noteFor, setNoteFor] = useState<Extract<HoursLine, { kind: "session" }> | null>(null)
   const { run, busy } = useRunner(act)
-  const semMin = semesterMinutes(lines, now.date)
   const [exporting, setExporting] = useState(false)
   const [exportErr, setExportErr] = useState("")
   const me = data.people.find((p) => p.id === data.meId)
@@ -151,7 +150,7 @@ function MyHours({ data, now, act, load, refreshing, modeBar }: { data: ServiceP
 
       <div className="stat-grid" style={{ marginBottom: "1.5rem" }}>
         <div className="stat green"><div className="stat-value">{fmtHours(totalMin).replace(" hrs", "")}</div><div className="stat-label">Total hours</div></div>
-        <div className="stat"><div className="stat-value">{fmtHours(semMin).replace(" hrs", "")}</div><div className="stat-label">This semester ({semesterOf(now.date).label})</div></div>
+        {fallAndSpring(now.date).map((s) => <div className="stat" key={s.key}><div className="stat-value">{fmtHours(minutesIn(lines, s.key)).replace(" hrs", "")}</div><div className="stat-label">{s.label}</div></div>)}
         <div className="stat purple"><div className="stat-value">{pending}</div><div className="stat-label">Requests waiting</div></div>
       </div>
 
@@ -219,7 +218,8 @@ function AdminHours({ data, now, act, load, refreshing, modeBar }: { data: Servi
   const [grant, setGrant] = useState(false)
   const pending = data.service.requests.filter((r) => r.status === "pending").length
 
-  const rows = useMemo(() => data.people.map((p) => { const h = hoursFor(p.id, data.sessions, data.service); return { ...p, ...h, semMin: semesterMinutes(h.lines, now.date) } }), [data, now])
+  const rows = useMemo(() => data.people.map((p) => { const h = hoursFor(p.id, data.sessions, data.service); return { ...p, ...h } }), [data])
+  const sems = fallAndSpring(now.date)
   const [exportingAll, setExportingAll] = useState(false)
   const [exportErr, setExportErr] = useState("")
   async function exportAll() {
@@ -248,14 +248,14 @@ function AdminHours({ data, now, act, load, refreshing, modeBar }: { data: Servi
           {stray.length > 0 && <div className="notice warn">These names are on the spreadsheet but don&apos;t match an account, so their hours aren&apos;t counted: {stray.slice(0, 8).join(", ")}{stray.length > 8 ? ` and ${stray.length - 8} more` : ""}. Add them on the Accounts page, or set an account&apos;s Name On Sign-In Sheet.</div>}
           <div className="panel table-wrap">
             <table className="table">
-              <thead><tr><th>Volunteer</th><th>Role</th><th>This semester</th><th>Total hours</th><th /></tr></thead>
+              <thead><tr><th>Volunteer</th><th>Role</th>{sems.map((s) => <th key={s.key}>{s.label}</th>)}<th>Total hours</th><th /></tr></thead>
               <tbody>
-                {rows.length === 0 && <tr><td colSpan={5} className="muted center">No volunteer accounts yet.</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={6} className="muted center">No volunteer accounts yet.</td></tr>}
                 {rows.map((p) => (
                   <tr key={p.id}>
                     <td>{p.name}</td>
                     <td><span className="chip">{p.role}</span></td>
-                    <td>{fmtHM(p.semMin)}</td>
+                    {sems.map((s) => <td key={s.key}>{fmtHM(minutesIn(p.lines, s.key))}</td>)}
                     <td><strong>{fmtHM(p.totalMin)}</strong> <span className="muted">({fmtHours(p.totalMin)})</span></td>
                     <td className="right"><button className="btn btn-outline btn-sm" onClick={() => setManage(p.id)}>Manage Hours</button></td>
                   </tr>

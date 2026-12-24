@@ -4,7 +4,7 @@ import { accountDenial, clearReviewed, nowET, pruneReviewed, semesterOf, toMin, 
 import { fail, guard, todayET } from "@/lib/session"
 import { applySignOuts, readSignOuts } from "@/lib/signouts"
 import { Account, uid } from "@/lib/types"
-import { nameKey } from "@/lib/username"
+import { nameKey, usernameKey } from "@/lib/username"
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const TIME = /^\d{2}:\d{2}$/
@@ -12,8 +12,8 @@ const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slic
 const dateOk = (d: unknown): d is string => typeof d === "string" && DATE.test(d) && !Number.isNaN(Date.parse(d))
 
 /** Gives the spreadsheet's hours to their accounts, then returns every class day as a "session". */
-async function load() {
-  const rows = await readSignOuts() // fetched before reading, so the save below starts from fresh data
+async function load(fromSheet = true) {
+  const rows = fromSheet ? await readSignOuts() : [] // fetched before reading, so the save below starts from fresh data
   const db = await readDB("accounts", "schedule", "service")
   const filled = applySignOuts(db.service.checkins, db.accounts, rows ?? [])
   if (pruneReviewed(db.service) || filled) await writeDB(db) // also clears requests reviewed over 100 days ago
@@ -36,16 +36,15 @@ export async function GET() {
 
   // Names on the sheet that match no account, so the admin can assign them on the Accounts page.
   const known = new Set(db.accounts.map((a) => nameKey(a.sheetName || a.name)))
-  const stray = isAdmin ? (rows ?? []).filter((r) => !known.has(nameKey(r.name))).map((r) => ({ key: `|${r.name}|${r.date}`, userId: "", name: r.name, date: r.date, signIn: "", signOut: "", minutes: 0 })) : []
+  const users = new Set(db.accounts.map((a) => usernameKey(a.username)))
+  const stray = isAdmin ? (rows ?? []).filter((r) => !known.has(nameKey(r.name)) && !users.has(usernameKey(r.username ?? ""))).map((r) => ({ key: `|${r.name}|${r.date}`, userId: "", name: r.name, date: r.date, signIn: "", signOut: "", minutes: 0 })) : []
   const connected = rows !== null // a sheet that was never set up gets no warning; a broken one does
 
   return NextResponse.json({
     isAdmin, meId: me, meName: g.user.name, now: nowET(),
     people: db.accounts.filter((a) => (isAdmin ? hasHours(g.user, a) : a.id === me && a.role !== "Admin")).map((a) => ({ id: a.id, name: a.name, role: a.role })),
-    sheet: connected ? { connected: true, fetchedAt: new Date().toISOString() } : { connected: false, message: isAdmin ? "The spreadsheet couldn't be read." : "", fetchedAt: "" },
+    sheet: connected ? { connected: true } : { connected: false, message: isAdmin ? "The spreadsheet couldn't be read." : "" },
     sessions: [...keep(sessions), ...stray],
-    attendance: [],
-    schedule: db.schedule.map((d) => ({ date: d.date, title: d.title })),
     service: {
       // A volunteer sees what happened to their own records, never who made the change.
       entries: keep(svc.entries).map((e) => (isAdmin ? e : { ...e, byName: "" })),
@@ -64,7 +63,7 @@ export async function POST(request: Request) {
   if (!b || typeof b.action !== "string") return fail("Bad request.")
   const action = b.action
   const isAdmin = g.user.role === "Admin"
-  const { db, sessions } = await load()
+  const { db, sessions } = await load(false) // the screen already read the sheet; a button shouldn't wait on Google
   const svc = db.service
   const today = todayET()
   const now = new Date().toISOString()

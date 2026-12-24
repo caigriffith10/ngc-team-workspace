@@ -13,6 +13,25 @@ export const isValidUsername = (s: string) => /^[A-Za-z0-9._ -]{3,30}$/.test(s)
 /** Names that differ only in case, spaces or punctuation count as the same person (sign-outs are matched by name). */
 export const nameKey = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
 
+/** Who the Manage Admins list shows: every account but root, plus names on the sign-in sheet that have no login yet. */
+export function adminChoices(accounts: { id: string; name: string; sheetName?: string; role: string; root?: boolean }[], sheetNames: string[]) {
+  const have = new Set(accounts.flatMap((a) => [nameKey(a.name), nameKey(a.sheetName || a.name)]))
+  const out: { id?: string; name: string; admin: boolean; login: boolean }[] = accounts.filter((a) => !a.root).map((a) => ({ id: a.id, name: a.name, admin: a.role === "Admin", login: true })) // root is its own role
+  for (const name of sheetNames) {
+    const k = nameKey(name)
+    if (k && !have.has(k)) { have.add(k); out.push({ name, admin: false, login: false }) }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** What saving Manage Admins changes: names to make admins, and account ids to take admin away from. */
+export function adminChanges(choices: { id?: string; name: string; admin: boolean }[], ticked: string[]) {
+  return {
+    add: choices.filter((c) => !c.admin && ticked.includes(c.name)).map((c) => c.name),
+    remove: choices.flatMap((c) => (c.admin && c.id && !ticked.includes(c.name) ? [c.id] : [])),
+  }
+}
+
 /** A readable random password (no look-alike letters). */
 export function randomPassword(): string {
   const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"

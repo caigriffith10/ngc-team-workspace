@@ -6,7 +6,7 @@ import type { Login } from "@/lib/bulk"
 import { api, send } from "@/lib/client"
 import { csvCell } from "@/lib/service"
 import { PublicAccount } from "@/lib/types"
-import { nameKey, randomPassword } from "@/lib/username"
+import { adminChanges, adminChoices, cleanUsername, nameKey, randomPassword } from "@/lib/username"
 
 function downloadLogins(logins: Login[]) {
   const csv = [["Name", "App Username", "App Password"], ...logins.map((l) => [l.name, l.username, l.password])].map((r) => r.map(csvCell).join(",")).join("\r\n")
@@ -26,8 +26,9 @@ export default function AccountsPage() {
   const [me, setMe] = useState<PublicAccount | null>(null)
   const [shown, setShown] = useState<Record<string, string>>({})
   const [sheetNames, setSheetNames] = useState<string[]>([])
-  const [list, setList] = useState<string | null>(null) // open while adding from a list
-  const [added, setAdded] = useState<{ logins: Login[]; made: number } | null>(null)
+  const [picks, setPicks] = useState<string[] | null>(null) // names ticked in Manage Admins, open while not null
+  const [renamed, setRenamed] = useState<{ name: string; from: string; to: string } | null>(null) // reminder to update the spreadsheet
+  const [saved, setSaved] = useState<{ logins: Login[]; removed: number } | null>(null)
   const [listErr, setListErr] = useState("")
 
   const load = () => api<PublicAccount[]>("/api/accounts").then(setRows).catch((e) => setMsg({ ok: false, text: e.message }))
@@ -45,6 +46,8 @@ export default function AccountsPage() {
     try {
       if (editing) await api(`/api/accounts/${editing.id}`, send("PATCH", ownRow ? { ...form, password: "" } : form))
       else await api("/api/accounts", send("POST", form))
+      const to = cleanUsername(form.username)
+      if (editing && to !== editing.username) setRenamed({ name: form.name.trim() || editing.name, from: editing.username, to })
       setMsg({ ok: true, text: "Saved." })
       setShown({})
       close()
@@ -52,16 +55,18 @@ export default function AccountsPage() {
     } catch (err) { setMsg({ ok: false, text: (err as Error).message }) } finally { setBusy(false) }
   }
 
-  const closeList = () => { setList(null); setAdded(null); setListErr("") }
-  async function addList(e: React.FormEvent) {
+  const closeAdmins = () => { setPicks(null); setSaved(null); setListErr("") }
+  const choices = picks ? adminChoices(rows, sheetNames) : []
+  const changes = adminChanges(choices, picks ?? [])
+  async function saveAdmins(e: React.FormEvent) {
     e.preventDefault()
     setListErr(""); setBusy(true)
     try {
-      const out = await api<{ logins: Login[]; made: number }>("/api/accounts", send("POST", { list }))
-      setAdded(out)
-      downloadLogins(out.logins) // right away: admin passwords are never shown again
-      await load()
-    } catch (err) { setListErr((err as Error).message) } finally { setBusy(false) }
+      for (const id of changes.remove) await api(`/api/accounts/${id}`, send("PATCH", { role: "Volunteer" }))
+      const logins = changes.add.length ? (await api<{ logins: Login[] }>("/api/accounts", send("POST", { list: changes.add.map((n) => `${n}, admin`).join("\n") }))).logins : []
+      setSaved({ logins, removed: changes.remove.length })
+      if (logins.length) downloadLogins(logins) // right away: admin passwords are never shown again
+    } catch (err) { setListErr((err as Error).message) } finally { setBusy(false); await load() }
   }
 
   async function show(r: PublicAccount) {
@@ -79,7 +84,7 @@ export default function AccountsPage() {
 
   return (
     <main className="dash-main wide">
-      <div className="page-title"><div><h1>Accounts</h1><p>You create each volunteer&apos;s login and can look up or reset their password. Only the root account makes admins.</p></div><div className="btn-row"><button className="btn btn-outline" onClick={() => setList(sheetNames.join("\n"))}>Add From A List</button></div></div>
+      <div className="page-title"><div><h1>Accounts</h1><p>You create each volunteer&apos;s login and can look up or reset their password. Only the root account makes admins.</p></div>{me?.root && <button className="btn btn-outline" onClick={() => setPicks(rows.filter((r) => r.role === "Admin" && !r.root).map((r) => r.name))}>Manage Admins</button>}</div>
       {msg && <div className={msg.ok ? "notice" : "notice warn"}>{msg.text}</div>}
       <form className="panel form-row" onSubmit={submit}>
         <div className="field"><label htmlFor="n">Full name</label><input id="n" className="input" required value={form.name} onChange={set("name")} /></div>
@@ -100,27 +105,41 @@ export default function AccountsPage() {
         <button type="submit" className="btn btn-green btn-inline" disabled={busy}>{editing ? "Save Changes" : "Create Login"}</button>
         {editing && <button type="button" className="btn btn-outline btn-inline" onClick={close}>Cancel</button>}
       </form>
-      {list !== null && (
-        <Modal title="Add From A List" onClose={closeList}>
-          {added ? (
+      {picks && (
+        <Modal title="Manage Admins" onClose={closeAdmins}>
+          {saved ? (
             <>
-              <p style={{ margin: 0 }}>{added.made} new {added.made === 1 ? "login" : "logins"}. The list (app-accounts.csv) is in your Downloads folder. Keep it private: it has the passwords.</p>
+              {saved.logins.length > 0 && <p style={{ margin: 0 }}>{saved.logins.length} new {saved.logins.length === 1 ? "admin" : "admins"}. The list (app-accounts.csv) is in your Downloads folder. Keep it private: it has the passwords.</p>}
+              {saved.removed > 0 && <p style={{ margin: 0 }}>{saved.removed} {saved.removed === 1 ? "admin" : "admins"} removed. They can still sign in as a volunteer.</p>}
               <div className="modal-actions">
-                <button className="btn btn-outline" onClick={() => downloadLogins(added.logins)}>Download Again</button>
-                <button className="btn btn-green" onClick={closeList}>Done</button>
+                {saved.logins.length > 0 && <button className="btn btn-outline" onClick={() => downloadLogins(saved.logins)}>Download Again</button>}
+                <button className="btn btn-green" onClick={closeAdmins}>Done</button>
               </div>
             </>
           ) : (
-            <form style={{ display: "contents" }} onSubmit={addList}>
-              <p className="muted" style={{ margin: 0 }}>One name per line{me?.root ? ". Add “, admin” after a name to make them an admin" : ""}. Anyone who already has a login keeps it.</p>
+            <form style={{ display: "contents" }} onSubmit={saveAdmins}>
+              <p className="muted" style={{ margin: 0 }}>Tick a name to make them an admin. Each new admin gets a new password, saved to your computer. Untick to take admin away; they keep their login and records.</p>
               {listErr && <div className="notice warn" style={{ margin: 0 }}>{listErr}</div>}
-              <textarea className="input" rows={14} aria-label="Names" required value={list} onChange={(e) => setList(e.target.value)} />
+              <div className="check-grid scroll" role="group" aria-label="Names">
+                {choices.map((c) => (
+                  <label key={c.name}><input type="checkbox" checked={picks.includes(c.name)} onChange={() => setPicks(picks.includes(c.name) ? picks.filter((n) => n !== c.name) : [...picks, c.name])} /> {c.name}{c.admin ? <span className="muted">· Admin</span> : !c.login && <span className="muted">· no login yet</span>}</label>
+                ))}
+              </div>
               <div className="modal-actions">
-                <button type="button" className="btn btn-outline" onClick={closeList}>Cancel</button>
-                <button type="submit" className="btn btn-green" disabled={busy}>{busy ? "Creating..." : "Create Logins"}</button>
+                <button type="button" className="btn btn-outline" onClick={closeAdmins}>Cancel</button>
+                <button type="submit" className="btn btn-green" disabled={busy || (!changes.add.length && !changes.remove.length)}>{busy ? "Saving..." : "Save Changes"}</button>
               </div>
             </form>
           )}
+        </Modal>
+      )}
+      {renamed && (
+        <Modal title="Update The Spreadsheet Too" onClose={() => setRenamed(null)}>
+          <p style={{ margin: 0 }}>{renamed.name}&apos;s username is now <strong>{renamed.to}</strong> (it was {renamed.from}). Change it on the App Users tab of the spreadsheet as well, so their hours stay connected.</p>
+          <div className="modal-actions">
+            <button className="btn btn-outline" onClick={() => setRenamed(null)}>Done</button>
+            <a className="btn btn-green" href="/dashboard/spreadsheet" target="_blank" rel="noreferrer">Open Spreadsheet</a>
+          </div>
         </Modal>
       )}
       <div className="panel table-wrap">

@@ -46,7 +46,7 @@ global.LockService = { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }
 global.ContentService = { createTextOutput: (s) => ({ setMimeType: () => s }), MimeType: {} }
 const src = fs.readFileSync(path.join(__dirname, "../scripts/volunteer-signin/Code.gs"), "utf8").replace(/\r\n/g, "\n")
 const body = src.slice(src.indexOf("/** Names for the absence form"), src.indexOf("/** Validate and record")) + src.slice(src.indexOf("const ATT = {"))
-const api = new Function("const CONFIG = { ROSTER_SHEET: 'Volunteer Roster' };" + body + "; return { setup, fridayLog, classDates_, getActiveVolunteers, searchVolunteers, checkInVolunteer, signOutVolunteer, signOutAll, closeDay, feed_ }")()
+const api = new Function("const CONFIG = { ROSTER_SHEET: 'Volunteer Roster' };" + body + "; return { setup, fridayLog, classDates_, getActiveVolunteers, listVolunteers, undoSignOut, undoSignIn, checkInVolunteer, signOutVolunteer, signOutAll, closeDay, feed_ }")()
 const rec = (r, c, n) => Array.from({ length: n }, (_, j) => get("Attendance Record", r, c + j))
 
 api.setup(); api.setup()
@@ -57,6 +57,8 @@ assert.deepStrictEqual(tabs["Service Hours"][0], ["Instructor", "Total Service H
 assert.strictEqual(get("Service Hours", 3, 2), "=SUMIF('Hours Log'!$B$2:$B,$A3,'Hours Log'!$C$2:$C)")
 assert.deepStrictEqual(JSON.parse(api.feed_("k", "names")).names, ["Ada Fox", "Sam Lee"])
 assert.strictEqual(triggers.length, 3)
+// Every roster name is listed once on "App Users"; the username column is typed by a person.
+assert.deepStrictEqual(tabs["App Users"], [["Name", "App Username"], ["Ada Fox", ""], ["Sam Lee", ""]])
 // The web page can call setup too, so running it again must not reset the timers.
 const before_ids = triggers.map((t) => t.getUniqueId()); api.setup(); assert.deepStrictEqual(triggers.map((t) => t.getUniqueId()), before_ids)
 const timer = (fn) => ({ triggerUid: triggers.find((x) => x.getHandlerFunction() === fn).getUniqueId() })
@@ -68,6 +70,12 @@ today = new Date(2026, 11, 23); api.checkInVolunteer("Sam Lee")
 assert.strictEqual(title(1), "TEST")
 assert.deepStrictEqual(rec(4, 1, 3), ["Sam Lee", "TRUE", "09:00"])
 assert.deepStrictEqual(JSON.parse(api.feed_("k")), [])
+// The TEST block shows the real time between, any hour of the day, so it can be tried out.
+const testBox = () => [6, 7].map((r) => rec(r, 1, 2))
+clock = "19:00"; api.checkInVolunteer("Ada Fox"); clock = "19:30"; api.signOutVolunteer("Ada Fox")
+assert.deepStrictEqual(testBox(), [["Service Hours", ""], ["Ada Fox", "0.5"]])
+api.undoSignOut("Ada Fox"); api.undoSignIn("Ada Fox"); clock = "09:00"
+assert.deepStrictEqual(testBox(), [["", ""], ["", ""]])
 
 // Friday makes Saturday's block at A1; sign-ins fill it; older blocks move right.
 today = new Date(2026, 11, 25); api.fridayLog(); assert.strictEqual(title(1), "TEST") // not the real timer
@@ -78,7 +86,22 @@ assert.deepStrictEqual(rec(4, 7, 3), ["Sam Lee", "TRUE", "09:00"])
 today = new Date(2026, 11, 26); clock = "09:05"; api.checkInVolunteer("Ada Fox")
 clock = "10:30"; api.signOutVolunteer("Ada Fox")
 assert.deepStrictEqual(rec(3, 1, 5), ["Ada Fox", "TRUE", "09:05", "TRUE", "10:30"])
-assert.strictEqual(api.searchVolunteers("ada").volunteers[0].signedOut, true)
+// Signing out shows the time right away, under the day's names.
+const box = () => [6, 7, 8].map((r) => rec(r, 1, 2))
+assert.deepStrictEqual(box(), [["Service Hours", ""], ["Ada Fox", "1.42"], ["Total", "1.42"]])
+assert.deepStrictEqual(api.listVolunteers(), [{ name: "Ada Fox", signedIn: true, signedOut: true }, { name: "Sam Lee", signedIn: false, signedOut: false }])
+// A sign-out can be undone while class is on: both cells are cleared and they are on site again.
+assert.match(api.undoSignOut("Ada Fox").message, /undone/)
+assert.deepStrictEqual(rec(3, 1, 5), ["Ada Fox", "TRUE", "09:05", "FALSE", ""])
+assert.deepStrictEqual(box(), [["", ""], ["", ""], ["", ""]])
+assert.match(api.undoSignOut("Ada Fox").message, /not signed out/)
+// A sign-in can be undone too, once any sign-out is undone first.
+assert.match(api.undoSignIn("Ada Fox").message, /undone/)
+assert.deepStrictEqual(rec(3, 1, 5), ["Ada Fox", "FALSE", "", "FALSE", ""])
+assert.match(api.undoSignIn("Ada Fox").message, /not signed in/)
+clock = "09:05"; api.checkInVolunteer("Ada Fox"); clock = "10:30"; api.signOutVolunteer("Ada Fox")
+assert.throws(() => api.undoSignIn("Ada Fox"), /sign-out first/)
+clock = "12:30"; assert.throws(() => api.undoSignOut("Ada Fox"), /Class is over/); clock = "10:30"
 assert.throws(() => api.signOutVolunteer("Sam Lee"), /not been signed in/)
 
 // A box ticked by hand counts.
@@ -94,7 +117,7 @@ assert.deepStrictEqual(JSON.parse(api.feed_("k")).map((r) => [r.date, r.name, r.
 // The closed day gets a box under the names (twice over changes nothing), and the semester tab lists everyone.
 assert.deepStrictEqual([3, 4, 6, 7, 8, 9].map((r) => rec(r, 1, 1)[0]), ["Ada Fox", "Sam Lee", "Service Hours", "Ada Fox", "Sam Lee", "Total"])
 assert.deepStrictEqual([rec(7, 2, 1)[0], rec(9, 2, 1)[0]], ["1.42", "4.42"])
-assert.deepStrictEqual(api.searchVolunteers("total").volunteers, [])
+assert.deepStrictEqual(api.listVolunteers().map((v) => v.name), ["Ada Fox", "Sam Lee"]) // the box under the names is not people
 assert.deepStrictEqual(tabs["Hours Fall 2026"].map((r) => r[0]), ["Instructor", "Ada Fox", "Sam Lee"])
 assert.ok(get("Hours Fall 2026", 2, 2).includes('>="2026-08-01"') && get("Hours Fall 2026", 2, 2).includes("=$A2)"))
 // A 5 PM run Google dropped is made up on a later day; a row deleted by hand stays deleted.
@@ -116,17 +139,17 @@ clock = "13:00"; tabs["Volunteer Roster"].push(["Late Person", "Yes"]); assert.t
 assert.ok(!Array.isArray(JSON.parse(api.feed_("wrong"))))
 
 // With a schedule, only listed dates count; the Friday before a skipped week makes nothing.
-tabs["Class Schedule"].push(["Jan 9"], ["1/16"])
+tabs["Class Schedule"].push(["01/09/27"], ["1/16/2027"])
 today = new Date(2027, 0, 1)
 assert.deepStrictEqual(api.classDates_(), ["2027-01-09", "2027-01-16"])
 friday(); assert.strictEqual(title(1), "December 26, 2026")
 today = new Date(2027, 0, 8); friday(); assert.strictEqual(title(1), "January 9, 2027")
 assert.strictEqual(title(7), "December 26, 2026")
 assert.ok(tabs["Hours Spring 2027"])
-// The schedule tab is one month/day column: repeats count once, anything else is reported.
-assert.strictEqual(tabs["Class Schedule"][0][0], "Import Dates (mon/day, like Jan 9 or 1/9)")
-tabs["Class Schedule"].push(["jan/23"], ["January 23"], ["2/30"], ["Jan 30, 2027"])
-assert.deepStrictEqual(JSON.parse(api.feed_("k", "schedule")), { dates: ["2027-01-09", "2027-01-16", "2027-01-23"], bad: ["Row 6: 2/30", "Row 7: Jan 30, 2027"] })
+// The schedule tab is one mm/dd/yy column: repeats count once, anything else is reported.
+assert.strictEqual(tabs["Class Schedule"][0][0], "Import Dates (mm/dd/yy, like 11/14/26)")
+tabs["Class Schedule"].push(["01/23/2027"], ["1/23/27"], ["2/30/27"], ["Jan 30, 2027"], ["1/30"])
+assert.deepStrictEqual(JSON.parse(api.feed_("k", "schedule")), { dates: ["2027-01-09", "2027-01-16", "2027-01-23"], bad: ["Row 6: 2/30/27", "Row 7: Jan 30, 2027", "Row 8: 1/30"] })
 assert.ok(!JSON.parse(api.feed_("wrong", "schedule")).dates)
 // Totals whose formulas broke (the log tab was deleted) are written again on the next run.
 tabs["Service Hours"][1][1] = "#REF!"
@@ -137,6 +160,13 @@ today = new Date(2027, 0, 12); assert.throws(() => api.checkInVolunteer("Sam Lee
 // A blank "Active" cell counts as active on both forms.
 tabs["Volunteer Roster"].push(["New Person", ""])
 assert.ok(api.getActiveVolunteers().includes("New Person"))
+// A new roster name is added to "App Users", typed usernames stay, and the hours feed carries them.
+tabs["App Users"][2][1] = "slee"
+api.setup()
+assert.deepStrictEqual(tabs["App Users"].slice(1), [["Ada Fox", ""], ["Sam Lee", "slee"], ["New Person", ""]])
+const fed = JSON.parse(api.feed_("k"))
+assert.ok(fed.some((r) => r.name === "Sam Lee"))
+assert.ok(fed.every((r) => r.username === (r.name === "Sam Lee" ? "slee" : "")))
 // An inserted row or column stops writes instead of covering old records.
 const before = JSON.stringify(tabs["Attendance Record"])
 tabs["Attendance Record"].unshift([])

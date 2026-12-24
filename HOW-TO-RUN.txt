@@ -34,11 +34,13 @@ The script and its two pages are in scripts/volunteer-signin (Code.gs, Index.htm
 1. In the spreadsheet: Extensions > Apps Script. Paste the three files. Then Project Settings (gear) >
    Script Properties > add APP_KEY with a long random phrase. Pasting new code later keeps it.
 2. Run the function "setup" once (creates the Class Schedule and Service Hours tabs and the timers:
-   morning block before a class, 12:30 sign-out, 5 PM hours; they run daily and only act on class days). After 5 PM the script also adds a
-   Service Hours box under that day's names, and keeps one totals tab per semester (Hours Spring 2027...).
+   morning block before a class, 12:30 sign-out, 5 PM hours; they run daily and only act on class days). As people sign out, a
+   Service Hours box under that day's names shows each one's time (counted from 9 to 12; the TEST block shows the
+   real time). After 5 PM those hours are added up, with one totals tab per semester (Hours Spring 2027...).
+   On the sign-in page, pick your name to undo a sign-in or a sign-out (until 12:30 on class days).
    The Service Hours tab lists each instructor and their total; the dated rows behind it are on
    Hours Log. If someone's name on the sheet differs from their account, set it under
-   Accounts > Edit > Name On Sign-In Sheet. Type dates like Jan 9 or 1/9. Put class dates in column A (Import Dates) of Class Schedule, then in the app: Schedule >
+   Accounts > Edit > Name On Sign-In Sheet. Put class dates in column A (Import Dates) of Class Schedule, typed as mm/dd/yy (like 11/14/26), then in the app: Schedule >
    Import Dates > OK, Publish. To change them, replace the list and import again.
    To take sheet hours away, delete the row on Hours Log and untick Present on Attendance Record (or a later run
    can copy it back). The app drops it too. If you cleared every row of a day, also remove those hours on Service Hours.
@@ -57,7 +59,4 @@ Vercel can't save files, so the site uses a free Neon database there. The code s
      ADMIN_USERNAME          admin (or your choice)
      ADMIN_INITIAL_PASSWORD  a NEW strong password, 10+ characters (used once, to create the admin; the site refuses the default)
 4. Deploy. The first visit creates the admin account in the database. No demo accounts are created there.
-5. To bring your local accounts and courses, run in PowerShell in this folder:
-     $env:DATABASE_URL="your neon string"; npm run import-data
-   Old passwords need the same AUTH_SECRET as your .env.local until each person has signed in once.
-   Then delete the demo account on the Accounts page.
+5. Sign in on the live site and create the accounts on the Accounts page.
