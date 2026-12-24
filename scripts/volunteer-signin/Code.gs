@@ -142,8 +142,7 @@ function doGet(e) {
   const page = HtmlService.createHtmlOutputFromFile(signin ? 'SignIn' : 'Index')
     .setTitle(signin ? 'NextGen Coders Instructor Attendance' : 'NextGen Coders Absence Report')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
-  // The workspace app shows the sign-in page inside itself; the absence form stays unframeable.
-  return signin ? page.setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL) : page;
+  return page; // neither page may be shown inside another site
 }
 
 const ATT = {
@@ -152,7 +151,6 @@ const ATT = {
   RECORD: 'Attendance Record', // one column set per class date, newest at A1; safe to tick by hand
   SCHEDULE: 'Class Schedule',  // class dates to import, all in column A; with none coming up, every Saturday counts
   SCHEDULE_HEAD: 'Import Dates (mm/dd/yy, like 11/14/26)',
-  TEST_DAY: '2026-12-23',      // the "TEST" block: takes sign-ins this one day and never counts as hours
   HOURS: 'Hours Log',          // one row per person per class day, written after 5 PM; the app reads this
   TOTALS: 'Service Hours',     // two columns: each instructor and their total, added up from the log
   USERS: 'App Users',          // name and app username, so hours reach the right account; only A and B are ever read
@@ -264,8 +262,8 @@ function scheduleColumn_() {
 const SET = 6;
 
 // The title box shows "January 9, 2027"; everywhere else a date is "2027-01-09". Other titles are left as typed.
-const title_ = (date) => date === ATT.TEST_DAY ? 'TEST' : /^\d{4}-\d{2}-\d{2}$/.test(date) ? Utilities.formatDate(new Date(date + 'T12:00:00'), ATT.ZONE, 'MMMM d, yyyy') : date;
-const day_ = (title) => title === 'TEST' ? ATT.TEST_DAY : /^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(title) ? Utilities.formatDate(new Date(title + ' 12:00:00'), ATT.ZONE, 'yyyy-MM-dd') : title;
+const title_ = (date) => /^\d{4}-\d{2}-\d{2}$/.test(date) ? Utilities.formatDate(new Date(date + 'T12:00:00'), ATT.ZONE, 'MMMM d, yyyy') : date;
+const day_ = (title) => /^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(title) ? Utilities.formatDate(new Date(title + ' 12:00:00'), ATT.ZONE, 'yyyy-MM-dd') : title;
 
 const MOVED = 'Attendance Record has moved cells: undo the inserted row or column, then try again.';
 
@@ -275,7 +273,7 @@ function sets_(sheet) {
   for (let c = 0; c < data[0].length; c += SET) {
     const date = day_(data[0][c]);
     if (!date) continue;
-    if (/^(\d|TEST$)/.test(date) && (data[1] || [])[c + 4] !== HEADERS[5]) throw new Error(MOVED);
+    if (/^\d/.test(date) && (data[1] || [])[c + 4] !== HEADERS[5]) throw new Error(MOVED);
     const rows = [];
     // Names stop at the first empty row; the day's service hours box sits under it.
     for (let i = 2; i < data.length && data[i][c]; i++) {
@@ -374,14 +372,14 @@ function signOutAll(e) {
 }
 
 // Classes run 9 to 12: the hours are time in to time out, inside those times. A blank counts as on time.
-function hours_(timeIn, timeOut, anyTime) { // anyTime: the TEST block, which counts for nothing
+function hours_(timeIn, timeOut) {
   const minutes = (text, blank) => {
     const m = String(text).match(/^(\d{1,2}):(\d{2})\s*(?::\d{2}\s*)?([ap])?/i);
     if (!m) return blank;
     let h = Number(m[1]);
     if (m[3] ? m[3].toLowerCase() === 'p' && h < 12 : h < 7) h += 12;
     const total = h * 60 + Number(m[2]);
-    return anyTime ? total : Math.max(540, Math.min(720, total));
+    return Math.max(540, Math.min(720, total));
   };
   return Math.round(Math.max(0, minutes(timeOut, 720) - minutes(timeIn, 540)) / 60 * 100) / 100;
 }
@@ -400,7 +398,7 @@ function showHours_(col) {
 }
 // During the day (live) the box lists who has signed out; at 5 PM everyone who was there.
 function hoursBox_(sheet, set, live) {
-  const rows = set.rows.filter((r) => r[2] && (!live || r[5])).map((r) => [r[1], hours_(r[3], r[5], set.date === ATT.TEST_DAY)]);
+  const rows = set.rows.filter((r) => r[2] && (!live || r[5])).map((r) => [r[1], hours_(r[3], r[5])]);
   const top = clearBox_(sheet, set);
   if (live && !rows.length) return;
   rows.push(['Total', Math.round(rows.reduce((t, r) => t + r[1], 0) * 100) / 100]);
@@ -460,7 +458,7 @@ function closeDay(e) {
     const oldest = Utilities.formatDate(from, ATT.ZONE, 'yyyy-MM-dd');
     // Today, plus any day in the last two weeks with nothing in the log (Google can drop a 5 PM run).
     sets_(record)
-      .filter((set) => set.date !== ATT.TEST_DAY && (set.date === today || (set.date >= oldest && set.date < today && !have[set.date])))
+      .filter((set) => set.date === today || (set.date >= oldest && set.date < today && !have[set.date]))
       .forEach((set) => {
         const rows = set.rows.filter((r) => r[2] && !(have[set.date] || {})[r[1]]).map((r) => [set.date, r[1], hours_(r[3], r[5]), r[3], r[5]]);
         if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 5).setValues(rows);
@@ -540,8 +538,8 @@ function record_(name, action) {
     if (action === 'in') {
       if (mine && mine.signedIn) return { message: person.name + ' is already signed in.' };
       const day = now_('yyyy-MM-dd');
-      if (day !== ATT.TEST_DAY && classDates_().indexOf(day) < 0) throw new Error('There is no class today, so sign-in is closed.');
-      if (day !== ATT.TEST_DAY && now_('HH:mm') >= ATT.SIGN_OUT_BY) throw new Error('Class is over, so sign-in is closed.');
+      if (classDates_().indexOf(day) < 0) throw new Error('There is no class today, so sign-in is closed.');
+      if (now_('HH:mm') >= ATT.SIGN_OUT_BY) throw new Error('Class is over, so sign-in is closed.');
       const sheet = block_(now_('yyyy-MM-dd')).sheet;
       mine = today_()[person.name];
       sheet.getRange(mine.row, mine.col + 1).setValue(true);
@@ -552,7 +550,7 @@ function record_(name, action) {
       const out = action === 'undo';
       if (!(mine && (out ? mine.signedOut : mine.signedIn))) return { message: person.name + ' is not signed ' + (out ? 'out.' : 'in.') };
       if (!out && mine.signedOut) throw new Error('Undo the sign-out first.');
-      if (now_('yyyy-MM-dd') !== ATT.TEST_DAY && now_('HH:mm') >= ATT.SIGN_OUT_BY) throw new Error('Class is over, so this can\'t be undone. Ask an admin.');
+      if (now_('HH:mm') >= ATT.SIGN_OUT_BY) throw new Error('Class is over, so this can\'t be undone. Ask an admin.');
       // Clears Left Early and Time Out for a sign-out, Present and Time In for a sign-in.
       const record = tab_(ATT.RECORD), at = mine.col + (out ? 3 : 1);
       record.getRange(mine.row, at).setValue(false);

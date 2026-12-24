@@ -47,7 +47,6 @@ export function BlockView({ block, st }: { block: Block; st: LearnerState }) {
   if (block.type === "file") {
     return (
       <div className="file-card">
-        <span style={{ fontSize: "1.5rem" }} aria-hidden="true"></span>
         <span className="nm">{block.name}</span>
         <span className="sz">{fmtSize(block.size)}</span>
         <a className="btn btn-outline btn-sm" href={FILE_REF.test(block.data) ? `/api/files/${block.data.slice(5)}?name=${encodeURIComponent(block.name)}` : block.data} download={block.name}>Download</a>

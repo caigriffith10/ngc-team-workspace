@@ -46,6 +46,12 @@ export function renameAccount(a: { id: string; name: string; sheetName?: string 
   a.name = name
 }
 
+/** True when someone the sheet doesn't know would take a name it does know, and with it that person's hours. */
+export const claimsSheetName = (from: string, to: string, roster: string[]) => {
+  const on = (name: string) => roster.some((n) => nameKey(n) === nameKey(name))
+  return !on(from) && on(to)
+}
+
 /** Lists the sheet script serves ({ dates, bad } or { names }). Null when not connected or the read failed. */
 export async function readSheetLists(what: "schedule" | "names"): Promise<{ dates?: string[]; bad?: string[]; names?: string[] } | null> {
   const url = process.env.VOLUNTEER_SHEET_URL ?? ""

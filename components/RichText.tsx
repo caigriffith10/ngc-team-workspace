@@ -75,7 +75,7 @@ export default function RichText({ value, onChange, placeholder = "Start typing.
         <span className="rt-sep" />
         <ToolBtn run={run} keep={keep} cmd="insertUnorderedList" label="• List" title="Bulleted list" />
         <ToolBtn run={run} keep={keep} cmd="insertOrderedList" label="1. List" title="Numbered list" />
-        <button type="button" className="rt-btn" title="Quote" onMouseDown={keep} onClick={() => block("blockquote")}></button>
+        <button type="button" className="rt-btn" title="Quote" onMouseDown={keep} onClick={() => block("blockquote")}>Quote</button>
         <span className="rt-sep" />
         <button type="button" className="rt-btn" title="Add a link" onMouseDown={keep} onClick={openLink}>Link</button>
         <ToolBtn run={run} keep={keep} cmd="removeFormat" label="Tx" title="Clear formatting" />

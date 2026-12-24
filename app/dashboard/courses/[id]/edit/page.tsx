@@ -233,7 +233,7 @@ export default function CourseBuilder() {
               <button className="tool" title="Move page up" disabled={pi === 0} onClick={() => { edit((c) => move(c.pages, pi, pi - 1)); setSel(pi - 1) }}>↑</button>
               <button className="tool" title="Move page down" disabled={pi === course.pages.length - 1} onClick={() => { edit((c) => move(c.pages, pi, pi + 1)); setSel(pi + 1) }}>↓</button>
               <button className="tool" title="Duplicate page" onClick={dupPage}>⧉</button>
-              <button className="tool danger" title="Delete page" disabled={course.pages.length === 1} onClick={removePage}></button>
+              <button className="tool danger" disabled={course.pages.length === 1} onClick={removePage}>Delete Page</button>
             </div>
             <p className="hint">Drag ⋮⋮ to reorder pages.</p>
           </aside>
@@ -270,7 +270,7 @@ export default function CourseBuilder() {
                           <button className="tool" title="Move up" disabled={bi === 0} onClick={(e) => { e.stopPropagation(); moveBlock(bi, bi - 1) }}>↑</button>
                           <button className="tool" title="Move down" disabled={bi === page.blocks.length - 1} onClick={(e) => { e.stopPropagation(); moveBlock(bi, bi + 1) }}>↓</button>
                           <button className="tool" title="Duplicate" onClick={(e) => { e.stopPropagation(); dupBlock(bi) }}>⧉</button>
-                          <button className="tool danger" title="Remove" onClick={(e) => { e.stopPropagation(); removeBlock(bi) }}></button>
+                          <button className="tool danger" onClick={(e) => { e.stopPropagation(); removeBlock(bi) }}>Remove</button>
                         </div>
                       </div>
                       {selBlock === b.id ? (
@@ -499,7 +499,6 @@ function BlockEditor({ block, onChange }: { block: Block; onChange: (p: Partial<
       <>
         {block.data ? (
           <div className="file-card">
-            <span style={{ fontSize: "1.5rem" }}></span>
             <input className="input" style={{ flex: 1, minWidth: "10rem" }} aria-label="File name" value={block.name} onChange={(e) => onChange({ name: e.target.value })} />
             <span className="sz">{fmtSize(block.size)}</span>
             <button className="btn btn-outline btn-sm" onClick={() => onChange({ name: "", mime: "", size: 0, data: "" })}>Replace</button>
@@ -552,7 +551,7 @@ function QuizEditor({ block, onChange }: { block: Extract<Block, { type: "quiz" 
                 <button className={!q.multi ? "on" : ""} onClick={() => setQ(qi, (x) => { x.multi = false; x.correct = x.correct.slice(0, 1) })}>One Answer</button>
                 <button className={q.multi ? "on" : ""} onClick={() => setQ(qi, (x) => { x.multi = true })}>Select All That Apply</button>
               </div>
-              <button className="tool danger" title="Remove question" onClick={() => onChange({ questions: block.questions.filter((_, i) => i !== qi) })}></button>
+              <button className="tool danger" onClick={() => onChange({ questions: block.questions.filter((_, i) => i !== qi) })}>Remove</button>
             </div>
           </div>
           <textarea className="input" rows={2} placeholder="Question" value={q.question} onChange={(e) => setQ(qi, (x) => { x.question = e.target.value })} />

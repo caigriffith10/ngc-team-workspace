@@ -39,6 +39,15 @@ test("reading accounts costs one database trip once the database exists", async 
   assert.strictEqual(sent.filter((s) => s.startsWith("select")).length, 1)
 })
 
+test("a hosted database never starts with a guessable admin password", async () => {
+  const before = { ...process.env }
+  process.env.DATABASE_URL = "postgres://test"
+  process.env.ADMIN_INITIAL_PASSWORD = "NextGenCoders-2027" // long enough, but built from the club's name
+  _setQueryForTests(async () => []) // a brand-new, empty database
+  await assert.rejects(readDB("accounts"), /ADMIN_INITIAL_PASSWORD/)
+  process.env = before
+})
+
 test("two saves at once keep both changes", async () => {
   fakeDb({ completions: [{ id: "old", passed: true }], service: emptyService() })
   const a = await readDB("completions", "service"), b = await readDB("completions", "service")
@@ -96,6 +105,20 @@ test("older data keeps counting: two roles, approved requests kept", async () =>
 test("a search box cannot hold a script tag", () => {
   assert.strictEqual(cleanSearch("<script>alert(1)</script>"), "scriptalert(1)/script")
   assert.strictEqual(cleanSearch("Mary-Jane O'Neil"), "Mary-Jane O'Neil")
+})
+
+test("cleaned text cannot run code, and long guides and Word pastes survive", () => {
+  const { sanitizeHtml } = require("../.test-build/sanitize")
+  assert.strictEqual(sanitizeHtml('<p onclick="x()">Hi<script>alert(1)</script><img src=x onerror=alert(1)> <a href="javascript:alert(1)">go</a></p>'), "<p>Hi <a>go</a></p>")
+  assert.ok(sanitizeHtml("<p>" + "word ".repeat(20000) + "END</p>").endsWith("END</p>"))
+  assert.strictEqual(sanitizeHtml("<head><style>" + "p{margin:0}".repeat(20000) + "</style></head><p>Hello</p>"), "<p>Hello</p>")
+  assert.strictEqual(sanitizeHtml("<!-- <style> --><p>Kept</p>"), "<p>Kept</p>") // a tag named in a comment cuts nothing
+})
+
+test("a new person cannot rename themself to someone else's name on the sheet", () => {
+  const { claimsSheetName } = require("../.test-build/signouts")
+  const roster = ["Jordan Lee", "Sam Smith"]
+  assert.deepStrictEqual([claimsSheetName("New Person", "jordan  lee", roster), claimsSheetName("sam smith", "Jordan Lee", roster), claimsSheetName("Sam Smth", "Sam Smyth", roster)], [true, false, false])
 })
 
 test("an uploaded file is stored on its own", async () => {
@@ -196,6 +219,7 @@ test("a list of names becomes logins: usernames numbered when shared, admins onl
   const accounts = [{ id: "c", name: "Robin Vale", username: "rvale", role: "Volunteer", password: hashPassword("old-password") }]
   assert.ok(addFromList(accounts, "Ada Stone, admin", false).error)
   assert.ok(addFromList(accounts, "Reed, Dana", true).error)
+  assert.strictEqual(addFromList([], "Dana Lee, Jr., admin", true).logins?.[0].name, "Dana Lee, Jr.")
   const out = addFromList(accounts, "Robin Vale, admin\nDana Reed\nDrew  Reed\nMax Q. Stone\ndrew reed\n", true)
   assert.deepStrictEqual(out.logins.map((l) => l.username), ["rvale", "dreed", "dreed2", "mstone"])
   assert.strictEqual(out.made, 3)

@@ -7,7 +7,7 @@ import { Account, uid } from "@/lib/types"
 import { nameKey, usernameKey } from "@/lib/username"
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
-const TIME = /^\d{2}:\d{2}$/
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "")
 const dateOk = (d: unknown): d is string => typeof d === "string" && DATE.test(d) && !Number.isNaN(Date.parse(d))
 
@@ -165,7 +165,7 @@ export async function POST(request: Request) {
     }
     case "set-cutoff": {
       const t = text(b.time, 5)
-      if (t !== "" && !(TIME.test(t) && (toMin(t) as number) < 1440)) return fail("Enter a valid time.")
+      if (t !== "" && !TIME.test(t)) return fail("Enter a valid time.")
       svc.cutoffTime = t
       return done()
     }

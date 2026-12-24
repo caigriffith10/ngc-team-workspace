@@ -134,12 +134,6 @@ export const minutesIn = (lines: HoursLine[], key: string) => lines.filter((l) =
 /** Reviewed (approved or denied) requests are removed this many days after they were reviewed. Pending ones are never removed. */
 export const REQUEST_RETENTION_DAYS = 100
 
-/**
- * Clears reviewed requests older than the retention period. Returns true if anything changed.
- * An approved missing-hours request is what puts those hours in the total, so it is first turned into a plain
- * hours entry (same date, same hours): clearing the request never lowers anyone's hours.
- * Approved attendance requests and Senior Lead requests already took effect when approved, so they can simply go.
- */
 /** An approved missing-hours request, turned into a plain hours entry so its hours survive the request being cleared. */
 const approvedAsEntry = (r: HoursRequest, fallbackIso: string): HoursEntry => ({
   id: r.id, userId: r.userId, date: r.date, minutes: r.approvedMinutes ?? r.minutes, // the request's id, so two tidies make one entry

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { readDB, writeDB } from "@/lib/db"
 import { fail, guard, publicAccount } from "@/lib/session"
-import { readSheetLists, renameAccount } from "@/lib/signouts"
+import { claimsSheetName, readSheetLists, renameAccount } from "@/lib/signouts"
 import { nameKey } from "@/lib/username"
 
 export async function GET() {
@@ -23,7 +23,9 @@ export async function PATCH(request: Request) {
     if (!n) return fail("Enter a name.")
     if (n !== me.name) {
       if (db.accounts.some((a) => a.id !== me.id && [a.name, a.sheetName ?? ""].some((x) => nameKey(x) === nameKey(n)))) return fail("Someone else already uses that name.")
-      renameAccount(me, n, db.service.checkins, me.sheetName ? [] : (await readSheetLists("names"))?.names ?? [])
+      const roster = me.sheetName ? [] : (await readSheetLists("names"))?.names ?? []
+      if (claimsSheetName(me.name, n, roster)) return fail("That name is on the sign-in sheet. Ask an admin to change yours to it.")
+      renameAccount(me, n, db.service.checkins, roster)
     }
   }
   if (body.theme === "light" || body.theme === "dark") me.theme = body.theme

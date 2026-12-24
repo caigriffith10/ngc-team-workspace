@@ -66,7 +66,7 @@ export async function POST(request: Request, { params }: Ctx) {
       // Each quiz has its own pass mark (admin-set, default PASS_PERCENT).
       const need = block.passPercent ?? PASS_PERCENT
       const pct = block.questions.length ? Math.round((quizScore / block.questions.length) * 100) : 100
-      const ok = block.questions.length === 0 || (quizScore / block.questions.length) * 100 >= need
+      const ok = pct >= need // the rounded number the learner is shown: 2 of 3 passes a 67% mark
       if (!ok) allQuizzesPassed = false
       quizzes.push({ title: block.title, need, got: pct, passed: ok })
     } else if (block.type === "response") {

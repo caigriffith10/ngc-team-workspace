@@ -39,7 +39,7 @@ export default function ProgramGuides() {
       <div className="page-title">
         <div>
           <h1>Program Guides</h1>
-          <p>{canEdit ? "Write and update the guides instructors use in class." : "Guides written by the senior leads for each program."}</p>
+          <p>{canEdit ? "Write and update the guides instructors use in class." : "Guides your admins wrote for each program."}</p>
         </div>
         {canEdit && <button className="btn btn-green" onClick={create} disabled={creating}>{creating ? "Creating..." : "＋ New Guide"}</button>}
       </div>
@@ -62,7 +62,7 @@ export default function ProgramGuides() {
       {guides && shown.length === 0 && (
         <div className="panel card-pad" style={{ padding: "2rem", textAlign: "center", alignItems: "center" }}>
           <strong>No guides here yet</strong>
-          <span className="muted">{canEdit ? "Click “New guide” to write the first one." : "A senior lead hasn't added one for this program yet."}</span>
+          <span className="muted">{canEdit ? "Click “New guide” to write the first one." : "No guide has been added for this program yet."}</span>
         </div>
       )}
       <div className="guide-grid">
@@ -71,7 +71,7 @@ export default function ProgramGuides() {
             <div className="chips">
               <span className="chip purple">{g.program ? programName(g.program) : "General"}</span>
               {canEdit && g.restricted && <span className="chip">Limited</span>}
-              {g.fileCount > 0 && <span className="chip">{g.fileCount}</span>}
+              {g.fileCount > 0 && <span className="chip">{g.fileCount} {g.fileCount === 1 ? "file" : "files"}</span>}
             </div>
             <h3>{g.title}</h3>
             {g.summary && <p>{g.summary}</p>}

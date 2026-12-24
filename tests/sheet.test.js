@@ -65,24 +65,16 @@ const timer = (fn) => ({ triggerUid: triggers.find((x) => x.getHandlerFunction()
 const title = (c) => get("Attendance Record", 1, c)
 const friday = () => api.fridayLog({ triggerUid: "77" })
 
-// Today's test sign-in goes in "TEST" and never counts.
-today = new Date(2026, 11, 23); api.checkInVolunteer("Sam Lee")
-assert.strictEqual(title(1), "TEST")
-assert.deepStrictEqual(rec(4, 1, 3), ["Sam Lee", "TRUE", "09:00"])
-assert.deepStrictEqual(JSON.parse(api.feed_("k")), [])
-// The TEST block shows the real time between, any hour of the day, so it can be tried out.
-const testBox = () => [6, 7].map((r) => rec(r, 1, 2))
-clock = "19:00"; api.checkInVolunteer("Ada Fox"); clock = "19:30"; api.signOutVolunteer("Ada Fox")
-assert.deepStrictEqual(testBox(), [["Service Hours", ""], ["Ada Fox", "0.5"]])
-api.undoSignOut("Ada Fox"); api.undoSignIn("Ada Fox"); clock = "09:00"
-assert.deepStrictEqual(testBox(), [["", ""], ["", ""]])
+// The one-off test day is over: a "TEST" block still on the sheet is left alone and counts for nothing.
+today = new Date(2026, 11, 23); assert.throws(() => api.checkInVolunteer("Sam Lee"), /no class today/)
+tabs["Attendance Record"].push(["TEST"], ["Instructor", "Present", "Time In", "Left Early", "Time Out"], ["Sam Lee", "TRUE", "09:00", "FALSE", ""])
 
 // Friday makes Saturday's block at A1; sign-ins fill it; older blocks move right.
 today = new Date(2026, 11, 25); api.fridayLog(); assert.strictEqual(title(1), "TEST") // not the real timer
 friday()
 assert.strictEqual(title(1), "December 26, 2026")
 assert.strictEqual(title(7), "TEST")
-assert.deepStrictEqual(rec(4, 7, 3), ["Sam Lee", "TRUE", "09:00"])
+assert.deepStrictEqual(rec(3, 7, 3), ["Sam Lee", "TRUE", "09:00"])
 today = new Date(2026, 11, 26); clock = "09:05"; api.checkInVolunteer("Ada Fox")
 clock = "10:30"; api.signOutVolunteer("Ada Fox")
 assert.deepStrictEqual(rec(3, 1, 5), ["Ada Fox", "TRUE", "09:05", "TRUE", "10:30"])

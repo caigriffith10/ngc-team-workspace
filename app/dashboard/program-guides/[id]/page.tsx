@@ -168,7 +168,6 @@ export default function GuidePage() {
             <label>Documents (lesson plans, slides, worksheets)</label>
             {draft.files.map((f) => (
               <div key={f.id} className="file-card">
-                <span style={{ fontSize: "1.3rem" }}></span>
                 <input className="input" style={{ flex: 1, minWidth: "10rem" }} aria-label="File name" value={f.name} onChange={(e) => setDraft({ ...draft, files: draft.files.map((x) => (x.id === f.id ? { ...x, name: e.target.value } : x)) })} />
                 <span className="sz">{fmtSize(f.size)}</span>
                 <button className="btn btn-danger btn-sm" onClick={() => setDraft({ ...draft, files: draft.files.filter((x) => x.id !== f.id) })}>Remove</button>
@@ -209,7 +208,7 @@ export default function GuidePage() {
             <h3 style={{ margin: 0 }}>Documents</h3>
             {guide.files.map((f) => (
               <div key={f.id} className="file-card">
-                <span style={{ fontSize: "1.3rem" }}></span><span className="nm">{f.name}</span><span className="sz">{fmtSize(f.size)}</span>
+                <span className="nm">{f.name}</span><span className="sz">{fmtSize(f.size)}</span>
                 <a className="btn btn-outline btn-sm" href={`/api/guides/${guide.id}/files/${f.id}`}>⬇ Download</a>
               </div>
             ))}

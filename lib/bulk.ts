@@ -16,10 +16,11 @@ export function addFromList(accounts: Account[], list: string, byRoot: boolean):
   const logins = new Map<string, Login>()
   let made = 0
   for (const line of lines) {
-    const [raw, mark = "", extra] = line.split(",")
+    const at = line.lastIndexOf(",") // the last one only: a name can hold commas ("Dana Lee, Jr.")
+    const [raw, mark] = at < 0 ? [line, ""] : [line.slice(0, at), line.slice(at + 1)]
     const name = raw.trim().replace(/\s+/g, " ").slice(0, 100)
     const word = mark.trim().toLowerCase()
-    if (!nameKey(name) || (word && word !== "admin") || extra !== undefined) return { error: `Write "First Last" or "First Last, admin". This line isn't either: ${line.slice(0, 60)}` }
+    if (!nameKey(name) || (word && word !== "admin")) return { error: `Write "First Last" or "First Last, admin". This line isn't either: ${line.slice(0, 60)}` }
     const role: Role = word ? "Admin" : "Volunteer"
     if (role === "Admin" && !byRoot) return { error: "Only the root account decides who is an admin." }
     let acct = accounts.find((a) => nameKey(a.sheetName || a.name) === nameKey(name) || nameKey(a.name) === nameKey(name))

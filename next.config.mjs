@@ -13,7 +13,7 @@ const csp = [
   "img-src 'self' data: https:",
   "font-src 'self'",
   `connect-src 'self'${dev ? " ws: wss:" : ""}`,
-  "frame-src https://www.youtube-nocookie.com https://script.google.com", // script.google.com: volunteer sign-in
+  "frame-src https://www.youtube-nocookie.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

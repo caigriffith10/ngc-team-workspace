@@ -12,9 +12,10 @@ export const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, 
  * (except a safe https/mailto link on <a>). Used on the server before saving
  * and again in the browser before showing, so pasted or imported text can't run code.
  */
-export function sanitizeHtml(input: string, max = 60000): string {
-  // Drop whole <style>/<script> blocks first, so pasted Word/web content doesn't leave its CSS showing as text.
-  const src = String(input ?? "").slice(0, max).replace(/<(script|style|head|title)\b[\s\S]*?<\/\1\s*>/gi, "")
+export function sanitizeHtml(input: string, max = 120000): string {
+  // Drop comments and whole <style>/<script> blocks, so pasted Word/web content doesn't leave its CSS showing as text.
+  // Before the length cut: cutting first can remove a block's end tag. "|$" drops an unclosed one in a single pass.
+  const src = String(input ?? "").replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|head|title)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, "").slice(0, max)
   const re = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>/g
   let out = ""
   let last = 0

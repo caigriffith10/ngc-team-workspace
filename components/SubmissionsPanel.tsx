@@ -59,8 +59,8 @@ export default function SubmissionsPanel({ onChanged }: { onChanged?: () => void
                 <td>{r.total > 0 ? `${r.score} / ${r.total}` : "—"}</td>
                 <td>{r.timeSpentSec ? fmtMinutes(r.timeSpentSec) : "—"}</td>
                 <td>
-                  {r.fileCount > 0 && <span className="chip">{r.fileCount}</span>}{" "}
-                  {r.responseCount > 0 && <span className="chip">{r.responseCount}</span>}
+                  {r.fileCount > 0 && <span className="chip">{r.fileCount} {r.fileCount === 1 ? "file" : "files"}</span>}{" "}
+                  {r.responseCount > 0 && <span className="chip">{r.responseCount} written</span>}
                   {r.fileCount === 0 && r.responseCount === 0 && <span className="muted">—</span>}
                 </td>
                 <td>{!r.passed ? <Pill tone="red">Not passed</Pill> : r.confirmedAt ? <Pill tone="green">Approved</Pill> : r.deniedAt ? <Pill tone="red">Denied</Pill> : <Pill tone="amber">Pending approval</Pill>}</td>
