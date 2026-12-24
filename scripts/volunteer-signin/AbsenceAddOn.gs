@@ -17,8 +17,9 @@ const ATT = {
   MAX_RESULTS: 12,
   CLASS_END: '12:00', // signing out before this ticks "Left Early"
   APP_KEY: 'CHANGE-ME-to-a-long-random-phrase', // only needed for the workspace app to read sign-ins
-  LIVE: 'This Week',           // the script writes here; don't edit by hand
-  RECORD: 'Attendance Record'  // filled every Saturday at 5 PM, one column set per date
+  RECORD: 'Attendance Record', // one column set per class date, newest at A1; safe to tick by hand
+  SCHEDULE: 'Class Schedule',  // class dates in column A; with none coming up, every Saturday counts
+  TEST_DAY: '2026-12-23'       // the "TEST" block: takes sign-ins this one day and never counts as hours
 };
 const HEADERS = ['Date', 'Instructor', 'Present', 'Time In', 'Left Early', 'Time Out'];
 const now_ = (format) => Utilities.formatDate(new Date(), ATT.ZONE, format);
@@ -38,65 +39,78 @@ function roster_() {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// The first Saturday that is at least `ahead` days from today (negative looks back).
-function saturday_(ahead) {
-  const day = new Date();
-  day.setDate(day.getDate() + ahead);
-  while (Utilities.formatDate(day, ATT.ZONE, 'u') !== '6') day.setDate(day.getDate() + (ahead < 0 ? -1 : 1));
-  return Utilities.formatDate(day, ATT.ZONE, 'yyyy-MM-dd');
-}
-
 function tab_(name) {
   let sheet = book_().getSheetByName(name);
   if (sheet) return sheet;
   sheet = book_().insertSheet(name, book_().getSheets().length);
-  if (name === ATT.LIVE) prepare_(sheet);
+  if (name === ATT.SCHEDULE) {
+    sheet.getRange('A:A').setNumberFormat('@'); // plain text
+    sheet.getRange(1, 1).setValue('Class Date').setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
   return sheet;
 }
 
-function prepare_(sheet) {
-  ['A:B', 'D:D', 'F:F'].forEach((column) => sheet.getRange(column).setNumberFormat('@')); // plain text
-  sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
-  sheet.setFrozenRows(1);
+// The next 8 Saturdays (New York time), today included.
+function upcomingSaturdays_() {
+  const day = new Date(now_('yyyy-MM-dd') + 'T12:00:00');
+  day.setDate(day.getDate() + (6 - day.getDay()));
+  const out = [];
+  for (let i = 0; i < 8; i++, day.setDate(day.getDate() + 7)) out.push(Utilities.formatDate(day, ATT.ZONE, 'yyyy-MM-dd'));
+  return out;
 }
 
-// Every data row of a tab, with the two checkbox columns as true/false.
-function rows_(sheet) {
-  return sheet.getDataRange().getDisplayValues().slice(1)
-    .filter((r) => r[0])
-    .map((r) => [r[0], r[1], r[2] === 'TRUE', r[3], r[4] === 'TRUE', r[5]]);
+// Reads "2027-01-09", "1/9/2027" or "Saturday, January 9, 2027"; anything without a year is skipped.
+function date_(text) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const d = new Date(text + ' 12:00:00');
+  return /\d{4}/.test(text) && !isNaN(d) ? Utilities.formatDate(d, ATT.ZONE, 'yyyy-MM-dd') : '';
 }
 
-function write_(sheet, at, rows) {
-  if (!rows.length) return;
-  // Boxes first: adding one resets it to unchecked, so the values have to be written after.
-  sheet.getRange(at, 3, rows.length, 1).insertCheckboxes();
-  sheet.getRange(at, 5, rows.length, 1).insertCheckboxes();
-  sheet.getRange(at, 1, rows.length, HEADERS.length).setValues(rows);
+// The next class dates, from the "Class Schedule" tab when it has any.
+function classDates_() {
+  const sheet = book_().getSheetByName(ATT.SCHEDULE);
+  const today = now_('yyyy-MM-dd');
+  const listed = (sheet ? sheet.getDataRange().getDisplayValues() : []).map((r) => date_(r[0])).filter((d) => d && d >= today).sort();
+  return listed.length ? listed.slice(0, 8) : upcomingSaturdays_();
 }
 
 // The record holds one set of 5 columns per class date, with the date on top and 1 empty column between sets.
 const SET = 6;
 
 // The title box shows "January 9, 2027"; everywhere else a date is "2027-01-09". Other titles are left as typed.
-const title_ = (date) => /^\d{4}-\d{2}-\d{2}$/.test(date) ? Utilities.formatDate(new Date(date + 'T12:00:00'), ATT.ZONE, 'MMMM d, yyyy') : date;
-const day_ = (title) => /^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(title) ? Utilities.formatDate(new Date(title + ' 12:00:00'), ATT.ZONE, 'yyyy-MM-dd') : title;
+const title_ = (date) => date === ATT.TEST_DAY ? 'TEST' : /^\d{4}-\d{2}-\d{2}$/.test(date) ? Utilities.formatDate(new Date(date + 'T12:00:00'), ATT.ZONE, 'MMMM d, yyyy') : date;
+const day_ = (title) => title === 'TEST' ? ATT.TEST_DAY : /^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(title) ? Utilities.formatDate(new Date(title + ' 12:00:00'), ATT.ZONE, 'yyyy-MM-dd') : title;
 
 function sets_(sheet) {
   const data = sheet.getDataRange().getDisplayValues();
   const out = [];
   for (let c = 0; c < data[0].length; c += SET) {
     const date = day_(data[0][c]);
-    if (date) out.push({ date: date, col: c + 1, rows: data.slice(2).filter((r) => r[c]).map((r) => [date, r[c], r[c + 1] === 'TRUE', r[c + 2], r[c + 3] === 'TRUE', r[c + 4]]) });
+    if (!date) continue;
+    const rows = [];
+    data.forEach((r, i) => {
+      if (i > 1 && r[c]) rows.push(Object.assign([date, r[c], r[c + 1] === 'TRUE', r[c + 2], r[c + 3] === 'TRUE', r[c + 4]], { row: i + 1 }));
+    });
+    out.push({ date: date, col: c + 1, rows: rows });
   }
   return out;
 }
 
-// Puts a day in the record: a new date gets a new set to the right of the others.
+// Puts a day in the record. A new date goes in front of the older ones, so the newest sits at A1.
 function fileDay_(sheet, date, rows) {
   const sets = sets_(sheet);
   const same = sets.filter((s) => s.date === date)[0];
-  const col = same ? same.col : sets.length * SET + 1;
+  let col = same && same.col;
+  if (!same) {
+    const older = sets.filter((s) => !(/^\d/.test(s.date) && s.date > date))[0];
+    col = older ? older.col : sets.length * SET + 1;
+    if (older) {
+      sheet.insertColumnsBefore(col, SET);
+      const space = sheet.getRange(1, col, sheet.getMaxRows(), SET);
+      space.breakApart().clearDataValidations().clearFormat();
+    }
+  }
   const people = {};
   (same ? same.rows : []).concat(rows).forEach((r) => { if (!people[r[1]] || r[2]) people[r[1]] = r; });
   const all = Object.keys(people).sort((a, b) => a.localeCompare(b)).map((name) => people[name].slice(1));
@@ -118,45 +132,28 @@ function fileDay_(sheet, date, rows) {
   sheet.setFrozenRows(2);
 }
 
-function fileDays_(record, rows) {
-  const dates = rows.map((r) => r[0]).filter((d, i, list) => list.indexOf(d) === i).sort();
-  dates.forEach((date) => fileDay_(record, date, rows.filter((r) => r[0] === date)));
+// The set for a date, made if needed, listing everyone on the roster.
+function block_(date) {
+  const sheet = tab_(ATT.RECORD);
+  const find = () => sets_(sheet).filter((s) => s.date === date)[0];
+  const blank = roster_().map((v) => [date, v.name, false, '', false, '']);
+  const set = find();
+  if (set && blank.every((r) => set.rows.some((x) => x[1] === r[1]))) return { sheet: sheet, set: set };
+  fileDay_(sheet, date, blank);
+  return { sheet: sheet, set: find() };
 }
 
-// Lists everyone on the roster under this date in "This Week" (only those not already there).
-function addDay_(date) {
-  const sheet = tab_(ATT.LIVE);
-  const listed = rows_(sheet).filter((r) => r[0] === date).map((r) => r[1]);
-  const fresh = roster_().filter((v) => listed.indexOf(v.name) < 0).map((v) => [date, v.name, false, '', false, '']);
-  write_(sheet, sheet.getLastRow() + 1, fresh);
-}
-
-// Moves days up to 'last' from "This Week" into the record.
-function archive_(last) {
-  const live = tab_(ATT.LIVE);
-  const all = rows_(live);
-  const done = all.filter((r) => r[0] <= last);
-  if (!done.length) return;
-  fileDays_(tab_(ATT.RECORD), done);
-  SpreadsheetApp.flush(); // saved in the record before it leaves "This Week"
-  const old = live.getRange(2, 1, live.getLastRow() - 1, HEADERS.length);
-  old.removeCheckboxes();
-  old.clearContent();
-  write_(live, 2, all.filter((r) => r[0] > last));
-}
-
-// Runs by itself on Saturdays at 5 PM (see setup). Only the real timer can run it.
-function weeklyRecord(e) {
+// Runs by itself on Fridays (see setup) and makes tomorrow's block if it is a class day.
+function fridayLog(e) {
   const real = e && ScriptApp.getProjectTriggers().some((t) => t.getUniqueId() === String(e.triggerUid));
   if (!real) return;
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    archive_(saturday_(-1));
-    // Today is copied, not moved, so someone can still sign out after 5 PM. The next run or sign-in moves it.
-    const today = now_('yyyy-MM-dd');
-    fileDays_(tab_(ATT.RECORD), rows_(tab_(ATT.LIVE)).filter((r) => r[0] === today));
-    addDay_(saturday_(1));
+    const day = new Date();
+    day.setDate(day.getDate() + 1);
+    const tomorrow = Utilities.formatDate(day, ATT.ZONE, 'yyyy-MM-dd');
+    if (classDates_().indexOf(tomorrow) >= 0) block_(tomorrow);
   } finally {
     lock.releaseLock();
   }
@@ -164,50 +161,22 @@ function weeklyRecord(e) {
 
 // Run once from the editor. Safe to run again.
 function setup() {
-  const book = book_();
-  // Reuse the earlier attendance tabs instead of leaving extras behind.
-  const oldLog = book.getSheetByName('Sign In Log');
-  if (oldLog && !book.getSheetByName(ATT.RECORD) && oldLog.getLastRow() <= 1) {
-    oldLog.setName(ATT.RECORD);
-    oldLog.clear();
-    prepare_(oldLog);
-  }
-  const oldWeek = book.getSheets().filter((s) => /^Week \d{4}-\d{2}-\d{2}$/.test(s.getName()))[0];
-  if (oldWeek && !book.getSheetByName(ATT.LIVE) && !oldWeek.getDataRange().getDisplayValues().slice(1).some((r) => r[1] === 'TRUE' || r[2])) {
-    oldWeek.setName(ATT.LIVE);
-    oldWeek.clear();
-    oldWeek.getDataRange().removeCheckboxes();
-    prepare_(oldWeek);
-  }
-  const record = tab_(ATT.RECORD);
-  if (record.getRange(1, 1).getDisplayValue() === 'Date') { // still the old one-long-list layout
-    const old = rows_(record);
-    record.getDataRange().clearDataValidations();
-    record.clear();
-    record.setFrozenRows(0);
-    fileDays_(record, old);
-  }
-  const live = tab_(ATT.LIVE);
-  // Only Present (C) and Left Early (E) are checkboxes; a reused tab may have had others.
-  ['A:B', 'D:D', 'F:F'].forEach((column) => live.getRange(column).clearDataValidations());
-  if (!live.getProtections(SpreadsheetApp.ProtectionType.SHEET).length) {
-    live.protect().setDescription('Filled in by the sign-in page').setWarningOnly(true);
-  }
-  addDay_(saturday_(0));
+  tab_(ATT.SCHEDULE);
+  tab_(ATT.RECORD);
   ScriptApp.getProjectTriggers()
-    .filter((t) => t.getHandlerFunction() === 'weeklyRecord')
+    .filter((t) => ['weeklyRecord', 'fridayLog'].indexOf(t.getHandlerFunction()) >= 0)
     .forEach((t) => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('weeklyRecord').timeBased().onWeekDay(ScriptApp.WeekDay.SATURDAY).atHour(17).inTimezone(ATT.ZONE).create();
+  ScriptApp.newTrigger('fridayLog').timeBased().onWeekDay(ScriptApp.WeekDay.FRIDAY).atHour(6).inTimezone(ATT.ZONE).create();
 }
 
-// Today's rows in "This Week". A box ticked by hand counts too.
+// Today's rows in the record. A box ticked by hand counts too.
 function today_() {
-  const sheet = book_().getSheetByName(ATT.LIVE);
+  const sheet = book_().getSheetByName(ATT.RECORD);
   const today = now_('yyyy-MM-dd');
   const map = {};
-  if (sheet) sheet.getDataRange().getDisplayValues().forEach((r, i) => {
-    if (i && r[0] === today) map[r[1]] = { row: i + 1, signedIn: r[2] === 'TRUE', signedOut: !!r[5] };
-  });
+  (sheet ? sets_(sheet) : []).filter((s) => s.date === today).forEach((s) => s.rows.forEach((r) => {
+    map[r[1]] = { row: r.row, col: s.col, signedIn: r[2], signedOut: !!r[5] };
+  }));
   return map;
 }
 
@@ -230,21 +199,21 @@ function record_(name, action) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    archive_(saturday_(-1)); // in case the Saturday timer was missed
-    addDay_(now_('yyyy-MM-dd'));
-    const sheet = tab_(ATT.LIVE);
-    const mine = today_()[person.name];
+    let mine = today_()[person.name];
+    if (action === 'out' && !(mine && mine.signedIn)) throw new Error(person.name + ' has not been signed in.');
     if (action === 'in') {
-      if (mine.signedIn) return { message: person.name + ' is already signed in.' };
-      sheet.getRange(mine.row, 3).setValue(true);
-      sheet.getRange(mine.row, 4).setValue(now_('HH:mm'));
+      if (mine && mine.signedIn) return { message: person.name + ' is already signed in.' };
+      const sheet = block_(now_('yyyy-MM-dd')).sheet;
+      mine = today_()[person.name];
+      sheet.getRange(mine.row, mine.col + 1).setValue(true);
+      sheet.getRange(mine.row, mine.col + 2).setValue(now_('HH:mm'));
       return { message: person.name + ' is now signed in.' };
     }
-    if (!mine.signedIn) throw new Error(person.name + ' has not been signed in.');
     if (mine.signedOut) return { message: person.name + ' is already signed out.' };
     const time = now_('HH:mm');
-    sheet.getRange(mine.row, 5).setValue(time < ATT.CLASS_END);
-    sheet.getRange(mine.row, 6).setValue(time);
+    const sheet = tab_(ATT.RECORD);
+    sheet.getRange(mine.row, mine.col + 3).setValue(time < ATT.CLASS_END);
+    sheet.getRange(mine.row, mine.col + 4).setValue(time);
     return { message: person.name + ' has been signed out.' };
   } finally {
     lock.releaseLock();
@@ -255,17 +224,14 @@ function record_(name, action) {
 function feed_(key) {
   const ok = key === ATT.APP_KEY && ATT.APP_KEY.indexOf('CHANGE-ME') !== 0;
   const out = [];
-  const seen = {}; // today can be in both tabs after 5 PM; "This Week" is read first
-  if (ok) {
+  const record = ok && book_().getSheetByName(ATT.RECORD);
+  if (record) {
     const people = {};
     roster_().forEach((v) => { people[v.name] = v; });
-    const live = book_().getSheetByName(ATT.LIVE);
-    const record = book_().getSheetByName(ATT.RECORD);
-    const rows = (live ? rows_(live) : []).concat(record ? [].concat.apply([], sets_(record).map((s) => s.rows)) : []);
-    rows.forEach((r) => {
+    sets_(record).filter((s) => s.date !== ATT.TEST_DAY).forEach((s) => s.rows.forEach((r) => {
       const person = people[r[1]] || {};
-      if (r[2] && !seen[r[0] + r[1]] && (seen[r[0] + r[1]] = true)) out.push({ date: r[0], name: r[1], role: person.role || '', grade: person.grade || '', timeIn: r[3], signOut: r[5] });
-    });
+      if (r[2]) out.push({ date: r[0], name: r[1], role: person.role || '', grade: person.grade || '', timeIn: r[3], signOut: r[5] });
+    }));
     out.sort((a, b) => b.date.localeCompare(a.date));
   }
   // An error, not an empty list, so the app can tell a wrong key from a day with no sign-ins.
