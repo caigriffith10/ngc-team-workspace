@@ -46,7 +46,7 @@ export default function AttendancePage() {
             </select>
           </div>
           <div className="field grow"><label htmlFor="ab-why">Reason</label><input id="ab-why" className="input" required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
-          <button className="btn btn-green btn-inline" type="submit" disabled={busy}>Send absence</button>
+          <button className="btn btn-green btn-inline" type="submit" disabled={busy}>Send Absence</button>
         </form>
         {data.absences.length > 0 && (
           <div className="panel table-wrap">

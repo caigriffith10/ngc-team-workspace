@@ -1,0 +1,402 @@
+
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 24px 16px;
+        background: #f5f7fa;
+        color: #202124;
+        font-family: Arial, sans-serif;
+      }
+
+      .container {
+        max-width: 520px;
+        margin: 0 auto;
+        padding: 28px;
+        background: white;
+        border-radius: 14px;
+        box-shadow: 0 3px 14px rgba(0, 0, 0, 0.08);
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: 25px;
+      }
+
+      .intro {
+        margin: 0 0 24px;
+        color: #5f6368;
+        line-height: 1.5;
+      }
+
+      label {
+        display: block;
+        margin: 18px 0 7px;
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      input,
+      select,
+      textarea {
+        width: 100%;
+        padding: 12px;
+        border: 1px solid #dadce0;
+        border-radius: 7px;
+        background: white;
+        color: #202124;
+        font: inherit;
+      }
+
+      textarea {
+        min-height: 100px;
+        resize: vertical;
+      }
+
+      input:focus,
+      select:focus,
+      textarea:focus {
+        outline: 2px solid #185abc;
+        outline-offset: 1px;
+      }
+
+      .hint {
+        margin-top: 6px;
+        color: #6b7280;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+
+      .suggestions {
+        display: none;
+        margin-top: 5px;
+        border: 1px solid #dadce0;
+        border-radius: 7px;
+        overflow: hidden;
+      }
+
+      .suggestion-item {
+        display: block;
+        width: 100%;
+        margin: 0;
+        padding: 12px;
+        border: 0;
+        border-radius: 0;
+        background: white;
+        color: #202124;
+        text-align: left;
+        font-size: 15px;
+        font-weight: normal;
+        cursor: pointer;
+      }
+
+      .suggestion-item:hover,
+      .suggestion-item:focus {
+        background: #f1f3f4;
+        outline: none;
+      }
+
+      button.submit-button {
+        width: 100%;
+        margin-top: 24px;
+        padding: 13px;
+        border: 0;
+        border-radius: 7px;
+        background: #185abc;
+        color: white;
+        font-size: 16px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      button.submit-button:hover:not(:disabled) {
+        background: #174ea6;
+      }
+
+      button:disabled {
+        cursor: wait;
+        opacity: 0.6;
+      }
+
+      #message {
+        display: none;
+        margin-top: 18px;
+        padding: 12px;
+        border-radius: 7px;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
+
+      #message.success {
+        display: block;
+        background: #e6f4ea;
+        color: #137333;
+      }
+
+      #message.error {
+        display: block;
+        background: #fce8e6;
+        color: #b3261e;
+      }
+
+      @media (max-width: 480px) {
+        body {
+          padding: 16px 10px;
+        }
+
+        .container {
+          padding: 22px 18px;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <main class="container">
+      <h1>Report an Absence</h1>
+
+      <p class="intro">
+        Let NextGen Coders know if you will miss an upcoming Saturday class.
+        Please submit a separate report for each date you will miss.
+      </p>
+
+      <form id="absenceForm">
+        <label for="nameSearch">Your name</label>
+
+        <input
+          id="nameSearch"
+          type="text"
+          placeholder="Start typing your name..."
+          autocomplete="off"
+          required
+          aria-autocomplete="list"
+          aria-controls="nameSuggestions"
+        >
+
+        <div
+          id="nameSuggestions"
+          class="suggestions"
+          role="listbox"
+        ></div>
+
+        <div class="hint">
+          Type your name and select it from the results.
+        </div>
+
+        <label for="date">Date you will be absent</label>
+
+        <select id="date" required>
+          <option value="">Choose a date</option>
+        </select>
+
+        <label for="reason">Reason for absence</label>
+
+        <textarea
+          id="reason"
+          maxlength="1000"
+          placeholder="Briefly explain why you will be absent."
+          required
+        ></textarea>
+
+        <div class="hint">
+          Please provide a reason for your absence. You do not need to share
+          sensitive personal details.
+        </div>
+
+        <button
+          id="submitButton"
+          class="submit-button"
+          type="submit"
+        >
+          Submit Absence
+        </button>
+
+        <div id="message" role="status" aria-live="polite"></div>
+      </form>
+    </main>
+
+    <script>
+      const nameSearch = document.getElementById('nameSearch');
+      const nameSuggestions = document.getElementById('nameSuggestions');
+      const dateSelect = document.getElementById('date');
+      const reasonInput = document.getElementById('reason');
+      const submitButton = document.getElementById('submitButton');
+      const message = document.getElementById('message');
+      const form = document.getElementById('absenceForm');
+
+      let activeVolunteers = [];
+      let selectedName = '';
+
+      // Display a success or error message.
+      function showMessage(text, type) {
+        message.textContent = text;
+        message.className = type;
+      }
+
+      // Fill the date list with the upcoming class Saturdays.
+      google.script.run
+        .withSuccessHandler(function(dates) {
+          dates.forEach(function(d) {
+            const label = new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+            dateSelect.add(new Option(label, d));
+          });
+        })
+        .withFailureHandler(function() { showMessage('Could not load the class dates. Reload the page.', 'error'); })
+        .getClassDates();
+
+      // Load the active volunteer roster from Google Sheets.
+      function loadVolunteers() {
+        google.script.run
+          .withSuccessHandler(function(names) {
+            activeVolunteers = names;
+
+            if (names.length === 0) {
+              showMessage(
+                'No active volunteers were found. Please contact a NextGen officer.',
+                'error'
+              );
+
+              submitButton.disabled = true;
+            }
+          })
+          .withFailureHandler(function(error) {
+            showMessage(
+              error.message || 'Could not load the volunteer roster.',
+              'error'
+            );
+
+            submitButton.disabled = true;
+          })
+          .getActiveVolunteers();
+      }
+
+      // Search the roster as the volunteer types.
+      function renderSuggestions() {
+        const query = nameSearch.value.trim().toLowerCase();
+
+        // Typing again requires the volunteer to select a result again.
+        selectedName = '';
+        nameSuggestions.replaceChildren();
+
+        if (!query) {
+          nameSuggestions.style.display = 'none';
+          return;
+        }
+
+        const matches = activeVolunteers.filter(function(name) {
+          return name.toLowerCase().includes(query);
+        });
+
+        matches.forEach(function(name) {
+          const option = document.createElement('button');
+
+          option.type = 'button';
+          option.className = 'suggestion-item';
+          option.textContent = name;
+          option.setAttribute('role', 'option');
+
+          option.addEventListener('click', function() {
+            selectedName = name;
+            nameSearch.value = name;
+
+            nameSuggestions.replaceChildren();
+            nameSuggestions.style.display = 'none';
+          });
+
+          nameSuggestions.appendChild(option);
+        });
+
+        if (matches.length > 0) {
+          nameSuggestions.style.display = 'block';
+        } else {
+          nameSuggestions.style.display = 'none';
+        }
+      }
+
+      nameSearch.addEventListener('input', renderSuggestions);
+
+      // Submit an absence report.
+      form.addEventListener('submit', function(event) {
+        event.preventDefault();
+
+        if (!form.reportValidity()) {
+          return;
+        }
+
+        if (
+          !selectedName ||
+          selectedName !== nameSearch.value.trim()
+        ) {
+          showMessage(
+            'Please type your name and select it from the suggestions.',
+            'error'
+          );
+
+          nameSearch.focus();
+          return;
+        }
+
+        const data = {
+          name: selectedName,
+          date: dateSelect.value,
+          reason: reasonInput.value.trim()
+        };
+
+        if (!data.reason) {
+          showMessage(
+            'Please provide a reason for your absence.',
+            'error'
+          );
+
+          reasonInput.focus();
+          return;
+        }
+
+        submitButton.disabled = true;
+        submitButton.textContent = 'Submitting...';
+
+        message.className = '';
+        message.textContent = '';
+
+        google.script.run
+          .withSuccessHandler(function(result) {
+            showMessage(
+              'Your absence was submitted successfully!',
+              'success'
+            );
+
+            form.reset();
+
+            selectedName = '';
+            nameSuggestions.replaceChildren();
+            nameSuggestions.style.display = 'none';
+
+            submitButton.disabled = false;
+            submitButton.textContent = 'Submit Absence';
+          })
+          .withFailureHandler(function(error) {
+            showMessage(
+              error.message || 'Submission failed. Please try again.',
+              'error'
+            );
+
+            submitButton.disabled = false;
+            submitButton.textContent = 'Submit Absence';
+          })
+          .submitAbsence(data);
+      });
+
+      // Load names when the app opens.
+      loadVolunteers();
+    </script>
+  </body>
+</html>

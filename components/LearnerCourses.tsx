@@ -29,7 +29,7 @@ export default function LearnerCourses() {
       {sorted.map((c) => {
         const redo = redos.find((r) => r.courseId === c.id)
         const status = courseStatus(done, c.id, !!redo)
-        const label = status === "redo" ? "Redo" : status === "todo" ? "Start" : status === "notpassed" || status === "denied" ? "Try again" : "Review"
+        const label = status === "redo" ? "Redo" : status === "todo" ? "Start" : status === "notpassed" || status === "denied" ? "Try Again" : "Review"
         return (
           <div key={c.id} className={`panel course-row${c.required ? " required" : ""}`}>
             <div className="info">

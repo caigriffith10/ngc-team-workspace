@@ -3,8 +3,9 @@
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import Header from "@/components/Header"
+import ProblemButton from "@/components/ProblemButton"
 
-export default function DashboardNav() {
+export default function DashboardNav({ canReport }: { canReport: boolean }) {
   const pathname = usePathname()
   const router = useRouter()
 
@@ -32,6 +33,7 @@ export default function DashboardNav() {
         {links.map((l) => (
           <Link key={l.href} href={l.href} className={`nav-link${l.active ? " active" : ""}`}>{l.label}</Link>
         ))}
+        {canReport && <ProblemButton />}
       </nav>
       <div className="nav-user">
         <Link href="/dashboard/settings" className={`nav-gear${pathname.startsWith("/dashboard/settings") ? " on" : ""}`} aria-label="Settings" title="Settings">
@@ -40,7 +42,7 @@ export default function DashboardNav() {
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
           </svg>
         </Link>
-        <button className="nav-signout" onClick={signOut}>Sign out</button>
+        <button className="nav-signout" onClick={signOut}>Sign Out</button>
       </div>
     </Header>
   )

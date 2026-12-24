@@ -42,8 +42,8 @@ export default function CoursesList() {
 
   async function remove(c: Summary) {
     if (!confirm(`Delete "${c.title}"? This also removes everyone's submissions for it.`)) return
-    await api(`/api/courses/${c.id}`, send("DELETE"))
-    load()
+    setError("")
+    try { await api(`/api/courses/${c.id}`, send("DELETE")); await load() } catch (e) { setError((e as Error).message) }
   }
 
   const audience = (c: Summary) => {
@@ -61,7 +61,7 @@ export default function CoursesList() {
       <div className="toolbar">
         <p style={{ margin: 0 }} className="muted">Build a course, choose who takes it, then publish it.</p>
         <div className="btn-row">
-          <button className="btn btn-green" onClick={() => void create()} disabled={creating}>{creating ? "Creating..." : "＋ Create course"}</button>
+          <button className="btn btn-green" onClick={() => void create()} disabled={creating}>{creating ? "Creating..." : "＋ Create Course"}</button>
         </div>
       </div>
       {error && <p className="form-error">{error}</p>}
@@ -88,7 +88,7 @@ export default function CoursesList() {
             <div className="actions">
               {c.published
                 ? <button className="btn btn-outline btn-sm" onClick={() => setPublished(c, false)}>Unpublish</button>
-                : <button className="btn btn-green btn-sm" onClick={() => setPublished(c, true)}>Publish course</button>}
+                : <button className="btn btn-green btn-sm" onClick={() => setPublished(c, true)}>Publish Course</button>}
               <Link href={`/dashboard/courses/${c.id}/edit`} className="btn btn-blue btn-sm">✏️ Edit</Link>
               <Link href={`/dashboard/courses/${c.id}`} className="btn btn-outline btn-sm">👁 Preview</Link>
               <button className="btn btn-danger btn-sm" onClick={() => remove(c)}>🗑 Delete</button>

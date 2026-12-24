@@ -12,3 +12,19 @@ export const isValidUsername = (s: string) => /^[A-Za-z0-9._ -]{3,30}$/.test(s)
 
 /** Names that differ only in case, spaces or punctuation count as the same person (sign-outs are matched by name). */
 export const nameKey = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
+
+/** A readable random password (no look-alike letters). */
+export function randomPassword(): string {
+  const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => chars[b % chars.length]).join("")
+}
+
+/** First letter of the first name + the last name, lowercase; numbered when taken. Adds it to `taken`. */
+export function usernameFor(name: string, taken: Set<string>): string {
+  const words = name.normalize("NFD").replace(/[^a-z0-9 ]/gi, "").toLowerCase().split(" ").filter(Boolean)
+  const base = (words.length > 1 ? words[0][0] + words[words.length - 1] : words[0] ?? "user").slice(0, 27)
+  let out = base
+  for (let n = 2; out.length < 3 || taken.has(out); n++) out = base + n
+  taken.add(out)
+  return out
+}

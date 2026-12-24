@@ -41,7 +41,7 @@ export default function ProgramGuides() {
           <h1>Program Guides</h1>
           <p>{canEdit ? "Write and update the guides instructors use in class." : "Guides written by the senior leads for each program."}</p>
         </div>
-        {canEdit && <button className="btn btn-green" onClick={create} disabled={creating}>{creating ? "Creating..." : "＋ New guide"}</button>}
+        {canEdit && <button className="btn btn-green" onClick={create} disabled={creating}>{creating ? "Creating..." : "＋ New Guide"}</button>}
       </div>
 
       <div className="prog-tabs" role="tablist" aria-label="Program">

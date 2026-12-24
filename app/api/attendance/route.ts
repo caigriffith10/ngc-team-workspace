@@ -18,11 +18,11 @@ export async function GET() {
   const mine = <T extends { userId: string }>(rows: T[]) => (isAdmin ? rows : rows.filter((r) => r.userId === g.user.id))
   // Hours of deleted accounts are history: admins still see them.
   const known = new Set(db.accounts.map((a) => a.id))
-  const gone = isAdmin ? [...new Map([...db.service.checkins, ...db.service.entries].filter((r) => !known.has(r.userId)).map((r) => [r.userId, { id: r.userId, name: `${r.name ?? "Unknown"} (deleted account)` }])).values()] : []
+  const gone = isAdmin ? [...new Map([...db.service.checkins.filter((c) => !c.removed), ...db.service.entries].filter((r) => !known.has(r.userId)).map((r) => [r.userId, { id: r.userId, name: `${r.name ?? "Unknown"} (deleted account)` }])).values()] : []
   return NextResponse.json({
     gone, isAdmin, meId: g.user.id, today: todayET(), schedule: db.schedule,
     people: db.accounts.filter((a) => a.role !== "Admin" && (isAdmin || a.id === g.user.id)).map((a) => ({ id: a.id, name: a.name })),
-    checkins: mine(db.service.checkins), absences: mine(db.service.absences),
+    checkins: mine(db.service.checkins.filter((c) => !c.removed)), absences: mine(db.service.absences),
     entries: mine(db.service.entries).map((e) => (isAdmin ? e : { ...e, byName: "" })),
   })
 }
@@ -59,8 +59,9 @@ export async function POST(request: Request) {
     const id = `${b.userId}|${b.date}`
     if (b.present === true) {
       if (!classOn || classOn.date > today) return fail("You can only check people in for a class that has started.")
+      svc.checkins = svc.checkins.filter((c) => !(c.id === id && c.removed))
       if (!svc.checkins.some((c) => c.id === id)) svc.checkins.push({ id, userId: b.userId, date: classOn.date, minutes: SESSION_MINUTES, byName: g.user.name, at: now })
-    } else svc.checkins = svc.checkins.filter((c) => c.id !== id)
+    } else for (const c of svc.checkins) if (c.id === id) c.removed = true
   } else if (b.action === "decide-absence") {
     const a = svc.absences.find((x) => x.id === b.id)
     if (!a || (b.status !== "approved" && b.status !== "denied")) return fail("That absence no longer exists.")

@@ -4,9 +4,8 @@ const assert = require("node:assert")
 const { createHash } = require("node:crypto")
 const { readDB, writeDB, putFile, getFile, deleteFile, _setQueryForTests } = require("../.test-build/db")
 const { countAttempt, forgetAttempts } = require("../.test-build/throttle")
-const { hoursFor, totalMinutes, csvCell } = require("../.test-build/service")
-const { applySignOuts } = require("../.test-build/signouts")
-const { complianceStatus } = require("../.test-build/compliance")
+const { hoursFor, csvCell } = require("../.test-build/service")
+const { applySignOuts, planImport } = require("../.test-build/signouts")
 const { passwordMatches, hashPassword, isOldPassword } = require("../.test-build/crypto")
 const { emptyService } = require("../.test-build/types")
 const { cleanSearch } = require("../.test-build/sanitize")
@@ -59,15 +58,11 @@ test("guesses sent at the same moment cannot pass the limit", async () => {
   assert.strictEqual(await countAttempt(await readDB("throttle"), rules), true)
 })
 
-test("a check-in is 3 hours, adjustments add up, a cancelled class counts for nothing", () => {
-  const svc = { ...emptyService(), checkins: [{ id: "u|1", userId: "u", date: "2026-09-05", minutes: 180 }, { id: "u|2", userId: "u", date: "2026-09-12", minutes: 180 }], entries: [{ id: "e", userId: "u", date: "2026-09-12", minutes: -60, note: "" }] }
-  assert.strictEqual(totalMinutes(hoursFor("u", svc, [{ date: "2026-09-12", cancelled: true }])), 120)
+test("sheet hours and admin changes add up, and exported cells cannot run", () => {
+  const svc = { ...emptyService(), entries: [{ id: "e", userId: "u", date: "2026-09-12", minutes: -60, note: "" }] }
+  const days = [{ key: "u|2026-09-05", userId: "u", date: "2026-09-05", signIn: "09:00", signOut: "", minutes: 180 }]
+  assert.strictEqual(hoursFor("u", days, svc).totalMin, 120)
   assert.strictEqual(csvCell("=1+1"), '"\'=1+1"')
-})
-
-test("compliance lasts one year and needs verifying", () => {
-  const at = (completed, verified) => complianceStatus({ completed, verified }, "2026-12-23")
-  assert.deepStrictEqual([at("", false), at("2025-12-23", true), at("2026-01-10", true), at("2026-06-01", false), at("2026-06-01", true)], ["missing", "expired", "expiring", "unverified", "verified"])
 })
 
 test("passwords are one-way, and old readable ones still sign in", () => {
@@ -80,11 +75,12 @@ test("passwords are one-way, and old readable ones still sign in", () => {
   assert.ok(isOldPassword(old) && passwordMatches("old pass", old) && !passwordMatches("old pasz", old))
 })
 
-test("older data keeps counting: two roles, approved hours carried over", async () => {
+test("older data keeps counting: two roles, approved requests kept", async () => {
   fakeDb({ accounts: [{ id: "u", role: "Senior Lead" }], service: { entries: [], requests: [{ id: "r1", userId: "u", date: "2026-03-01", minutes: 60, status: "approved", desc: "x" }] } })
   const db = await readDB("accounts", "service")
   assert.strictEqual(db.accounts[0].role, "Volunteer")
-  assert.deepStrictEqual(db.service.entries.map((e) => [e.id, e.minutes]), [["r1", 60]])
+  assert.strictEqual(hoursFor("r", [], db.service).totalMin, 0)
+  assert.deepStrictEqual(db.service.requests.map((r) => r.id), ["r1"])
   assert.deepStrictEqual(db.service.checkins, [])
 })
 
@@ -102,12 +98,6 @@ test("an uploaded file is stored on its own and can be removed", async () => {
   assert.strictEqual(await getFile(ref), null)
 })
 
-test("an early sign-out cuts the 3 hours to the time after 9 AM", () => {
-  const checkins = [{ id: "u|d", userId: "u", date: "2026-12-23", minutes: 180 }]
-  const run = (signOut) => { applySignOuts(checkins, [{ id: "u", name: "Sam Lee" }], [{ date: "2026-12-23", name: "sam  lee", signOut }]); return checkins[0].minutes }
-  assert.deepStrictEqual([run("10:30"), run("12:45"), run("08:50")], [90, 180, 0])
-})
-
 test("saving keeps a retired role, so hidden content does not open to everyone", () => {
   const course = sanitizeCourse({ roles: [], pages: [] }, { roles: ["Officer"] }, ["Volunteer"])
   const guide = sanitizeGuide({ roles: ["Volunteer"] }, { roles: ["Senior Lead"], files: [] }, ["Volunteer"])
@@ -117,4 +107,63 @@ test("saving keeps a retired role, so hidden content does not open to everyone",
 test("names that differ only in spacing or case are the same person", () => {
   assert.strictEqual(nameKey("Sam  Lee"), nameKey("sam-lee"))
   assert.notStrictEqual(nameKey("Zoë"), nameKey("Zo"))
+})
+
+test("hours in the spreadsheet become one check-in per day, and an unticked one stays unticked", () => {
+  const checkins = [], people = [{ id: "u", name: "Sam Lee", role: "Volunteer" }]
+  const run = (hours) => applySignOuts(checkins, people, [{ date: "2026-12-26", name: "sam  lee", hours, signOut: "" }, { date: "TEST", name: "sam lee", hours: 3, signOut: "" }])
+  assert.deepStrictEqual([run(3), run(3), checkins.length, checkins[0].minutes], [true, false, 1, 180])
+  assert.deepStrictEqual([run(1.5), checkins[0].minutes], [true, 90])
+  checkins[0].removed = true
+  assert.deepStrictEqual([run(3), checkins.length, checkins[0].minutes], [false, 1, 90])
+})
+
+test("a sealed password can be read back, and only the right one logs in", () => {
+  process.env.AUTH_SECRET = "test-secret-for-this-run-only-0123456789"
+  const { seal, readOldPassword, hashPassword, passwordMatches } = require("../.test-build/crypto")
+  assert.strictEqual(readOldPassword(seal("demo-pass-1")), "demo-pass-1")
+  assert.deepStrictEqual([passwordMatches("demo-pass-1", hashPassword("demo-pass-1")), passwordMatches("x", hashPassword("demo-pass-1"))], [true, false])
+})
+
+test("a missing-hours request counts only once approved, and a cutoff trims sheet hours", () => {
+  const r = { id: "r", userId: "u", date: "2026-12-05", startTime: "09:00", endTime: "11:00", minutes: 120, desc: "setup", status: "pending", approvedMinutes: null }
+  const svc = { entries: [], requests: [r], notes: {}, overrides: {}, cutoffTime: "" }
+  const day = [{ key: "u|2026-12-12", userId: "u", date: "2026-12-12", signIn: "09:00", signOut: "12:30", minutes: 180 }]
+  const total = () => hoursFor("u", day, svc).totalMin
+  assert.strictEqual(total(), 180)
+  r.status = "approved"; r.approvedMinutes = 90
+  assert.strictEqual(total(), 270)
+  svc.cutoffTime = "12:00"
+  assert.strictEqual(total(), 240)
+})
+
+test("importing dates adds each once and only removes upcoming imported days", () => {
+  const day = (date, fromSheet) => ({ id: date, date, fromSheet })
+  const days = [day("2027-01-02", true), day("2027-01-09", true), day("2027-01-16", false), day("2027-01-23", true)]
+  const plan = planImport(days, ["2027-01-23", "2027-01-30", "2027-01-30", "2027-01-02"], [], "2027-01-08")
+  assert.deepStrictEqual(plan.add, ["2027-01-30"])
+  assert.deepStrictEqual(plan.gone.map((d) => d.date), ["2027-01-09"])
+  assert.deepStrictEqual(planImport(days, ["2027-01-30"], ["Row 2: 13/1"], "2027-01-08").gone, [])
+  assert.deepStrictEqual(planImport(days, [], [], "2027-01-08").gone, [])
+})
+
+test("hours go to the account assigned that sheet name", () => {
+  const checkins = []
+  applySignOuts(checkins, [{ id: "a", name: "Samuel Lee", sheetName: "Sam Lee" }, { id: "b", name: "Sam Lee", sheetName: "Sammy" }], [{ date: "2027-01-09", name: "sam lee", hours: 2, signOut: "11:00" }])
+  assert.deepStrictEqual(checkins.map((c) => c.userId), ["a"])
+})
+
+test("a list of names becomes logins: usernames numbered when shared, admins only by the root, nobody doubled", () => {
+  process.env.AUTH_SECRET = "test-secret-for-this-run-only-0123456789"
+  const { addFromList } = require("../.test-build/bulk")
+  const accounts = [{ id: "c", name: "Robin Vale", username: "rvale", role: "Volunteer", password: hashPassword("old-password") }]
+  assert.ok(addFromList(accounts, "Ada Stone, admin", false).error)
+  assert.ok(addFromList(accounts, "Reed, Dana", true).error)
+  const out = addFromList(accounts, "Robin Vale, admin\nDana Reed\nDrew  Reed\nMax Q. Stone\ndrew reed\n", true)
+  assert.deepStrictEqual(out.logins.map((l) => l.username), ["rvale", "dreed", "dreed2", "mstone"])
+  assert.strictEqual(out.made, 3)
+  assert.deepStrictEqual(accounts.map((a) => [a.role, !!a.secret]), [["Admin", false], ["Volunteer", true], ["Volunteer", true], ["Volunteer", true]])
+  for (const l of out.logins) assert.ok(l.password.length === 12 && passwordMatches(l.password, accounts.find((a) => a.username === l.username).password))
+  const again = addFromList(accounts, "Dana Reed\nRobin Vale, admin", true)
+  assert.deepStrictEqual([again.made, again.logins[0].password, again.logins[1].password], [0, out.logins[1].password, "(unchanged)"])
 })

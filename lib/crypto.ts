@@ -1,20 +1,27 @@
-import { createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from "node:crypto"
+import { createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from "node:crypto"
 
-// Passwords are stored as one-way scrypt hashes: nobody, admins included, can read them.
+// Logins are checked against one-way scrypt hashes. Volunteers also get an encrypted copy (seal) that admins can read.
+const key = () => scryptSync(process.env.AUTH_SECRET ?? "", "ngc-workspace-passwords", 32)
+
+export function seal(plain: string): string {
+  const iv = randomBytes(12)
+  const c = createCipheriv("aes-256-gcm", key(), iv)
+  const enc = Buffer.concat([c.update(plain, "utf8"), c.final()])
+  return [iv, c.getAuthTag(), enc].map((b) => b.toString("base64")).join(":")
+}
 
 export function hashPassword(plain: string): string {
   const salt = randomBytes(16)
   return `scrypt:${salt.toString("base64")}:${scryptSync(plain, salt, 32).toString("base64")}`
 }
 
-/** Saved by an older version (encrypted, readable). Replaced with a hash at the next login. */
+/** A password field saved by an older version (same encryption as seal). Replaced with a hash at the next login. */
 export const isOldPassword = (stored: string) => !stored.startsWith("scrypt:")
 
 export function readOldPassword(stored: string): string {
   try {
-    const s = process.env.AUTH_SECRET ?? ""
     const [iv, tag, enc] = stored.split(":").map((p) => Buffer.from(p, "base64"))
-    const d = createDecipheriv("aes-256-gcm", scryptSync(s, "ngc-workspace-passwords", 32), iv)
+    const d = createDecipheriv("aes-256-gcm", key(), iv)
     d.setAuthTag(tag)
     return Buffer.concat([d.update(enc), d.final()]).toString("utf8")
   } catch {

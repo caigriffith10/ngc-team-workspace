@@ -15,15 +15,16 @@ Internal training/attendance site for NextGen Coders (nonprofit teaching coding 
 Next.js 16 (App Router, `proxy.ts`), React 19, TypeScript. No UI or DB libraries. Styles in `app/globals.css`. Path alias `@/`.
 
 ## What the app is (rebuilt Dec 2026 to the owners' list)
-Priorities: training, resources, compliance, attendance, accounts. Keep it small. A mobile-friendly site/PWA only (no app stores).
-- **Roles:** exactly Admin (one account) and Volunteer.
+Priorities: training, resources, attendance, accounts. Keep it small. A mobile-friendly site/PWA only (no app stores).
+- **Roles:** exactly Admin and Volunteer. One root admin makes and removes the other admins. Admins who teach get hours too ("My Hours").
 - **Training** (`/dashboard/instructor-courses`, `/dashboard/courses/[id]`): courses, lessons, quizzes, videos, files, approvals, redo. Category = `Course.type`.
 - **Program Guides:** admin edits (PDF/Word import); everyone allowed views and downloads.
-- **Schedule:** admin adds, edits and cancels class dates. A cancelled class counts for no hours.
+- **Schedule:** admin adds, edits and cancels class dates, or uses "Import Dates" to load column A of the sheet's "Class Schedule" tab (dates typed "Jan 9" or "1/9", wrong ones are listed in the app; confirm step; replaces only upcoming days that were imported before, never past or hand-added ones; no doubles). A cancelled class counts for no hours.
 - **Attendance** (`/dashboard/attendance`): admin checks volunteers in (3 hours each, `SESSION_MINUTES`); volunteers send absences ahead; admin approves or denies.
-- **Service Hours** (`/dashboard/hours`): by semester (`lib/service.ts`), admin adjustments, CSV export.
-- **Compliance** (`lib/compliance.ts`): background check and Protecting Minors, completion date + verified, valid one year. No documents stored.
-- **Notifications:** none stored. The dashboard's "Needs your attention" lists only things to act on.
+- **Service Hours** (`/dashboard/hours`, `/api/service`): the original screen. By semester; volunteers request missing hours, add notes, export a PDF; admins approve, adjust, add custom days, set a cutoff time.
+- **Accounts:** one root admin (the original admin) makes/removes admins; admins manage volunteers only and can read volunteer passwords (encrypted copy), never admin ones. "Add From A List" makes many logins at once (`lib/bulk.ts`) and downloads them as a CSV; that file holds passwords and never goes in the repo.
+- **Hours** are time in to time out (9 to 12). The script's timers run daily and act only on class days: it fills the sheet's "Hours Log" tab after 5 PM (the app reads it; don't delete that tab, hide it), signs everyone out by 12:30, draws the day's hours box in Attendance Record, and keeps two-column tally tabs: "Service Hours" (all-time totals) and "Hours <Spring|Fall> <year>". An account gets the rows under its name, or under its `sheetName` set on the Accounts page. App adjustments are not written back to the sheet.
+- **Notifications:** none. The dashboard has no alert or to-do list (the owner had it removed).
 - **Problems:** volunteers report technical problems; admin marks them fixed.
 
 ## Data and security

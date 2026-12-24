@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { COOKIE_NAME, REMEMBER_SECONDS, SESSION_SECONDS, createSession } from "@/lib/auth"
-import { hashPassword, isOldPassword, passwordMatches, readOldPassword } from "@/lib/crypto"
+import { hashPassword, isOldPassword, passwordMatches, readOldPassword, seal } from "@/lib/crypto"
 import { readDB, writeDB } from "@/lib/db"
 import { countAttempt, forgetAttempts } from "@/lib/throttle"
 import { usernameKey } from "@/lib/username"
@@ -35,7 +35,9 @@ export async function POST(request: Request) {
   for (const [k, slot] of Object.entries(db.throttle)) if (k.startsWith(`ip:${ip}@`)) slot.count--
   await forgetAttempts(db, rules.slice(1))
   // Passwords saved by the older, readable method become one-way hashes.
-  for (const a of db.accounts) if (isOldPassword(a.password)) { const plain = readOldPassword(a.password); if (plain) a.password = hashPassword(plain) }
+  for (const a of db.accounts) if (isOldPassword(a.password)) { const plain = readOldPassword(a.password); if (plain) { if (a.role !== "Admin") a.secret = a.password; a.password = hashPassword(plain) } }
+  // Volunteers from before admins could read passwords get their copy the next time they sign in.
+  if (account.role !== "Admin" && !account.secret) account.secret = seal(password)
   await writeDB(db)
   const res = NextResponse.json({ ok: true })
   // Remember me: a long-lived cookie that survives closing the browser until Sign out.

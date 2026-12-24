@@ -16,8 +16,8 @@ export default function ProblemButton() {
   }
 
   return (
-    <div style={{ textAlign: "center", padding: "1.5rem 1rem" }}>
-      <button className="link-btn" onClick={() => { setMsg(null); setOpen(true) }}>Report a technical problem</button>
+    <>
+      <button className="nav-link nav-button" onClick={() => { setMsg(null); setOpen(true) }}>Report A Technical Problem</button>
       {open && (
         <Modal title="Report a technical problem" onClose={() => setOpen(false)}>
           {msg && <div className={msg.ok ? "notice" : "notice warn"} style={{ margin: 0 }}>{msg.text}</div>}
@@ -30,6 +30,6 @@ export default function ProblemButton() {
           </form>
         </Modal>
       )}
-    </div>
+    </>
   )
 }

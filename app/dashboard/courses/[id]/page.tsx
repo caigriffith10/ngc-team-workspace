@@ -57,13 +57,13 @@ export default function CoursePlayer() {
     <div className="admin-bar">
       <span> Preview mode: nothing here is saved or counted.</span>
       <div className="btn-row">
-        <Link href={`/dashboard/courses/${id}/edit`} className="btn btn-green btn-sm">← Back to editor</Link>
+        <Link href={`/dashboard/courses/${id}/edit`} className="btn btn-green btn-sm">← Back To Editor</Link>
         <Link href="/dashboard/instructor-courses" className="btn btn-outline btn-sm">Training</Link>
       </div>
     </div>
   ) : null
 
-  if (error) return <main className="dash-main"><p className="form-error">{error}</p><Link href="/dashboard/instructor-courses" className="btn-back">← Back to courses</Link></main>
+  if (error) return <main className="dash-main"><p className="form-error">{error}</p><Link href="/dashboard/instructor-courses" className="btn-back">← Back To Courses</Link></main>
   if (!course) return <main className="dash-main"><p className="muted">Loading...</p></main>
 
   const allBlocks = course.pages.flatMap((p) => p.blocks)
@@ -109,8 +109,8 @@ export default function CoursePlayer() {
               </div>
             )}
             <div className="player-nav">
-              <Link href={isAdmin ? `/dashboard/courses/${id}/edit` : "/dashboard/instructor-courses"} className="btn btn-outline">{isAdmin ? "← Back to editor" : "Back to courses"}</Link>
-              {!result.passed && <button className="btn btn-green" onClick={() => void load()}>Try again</button>}
+              <Link href={isAdmin ? `/dashboard/courses/${id}/edit` : "/dashboard/instructor-courses"} className="btn btn-outline">{isAdmin ? "← Back To Editor" : "Back To Courses"}</Link>
+              {!result.passed && <button className="btn btn-green" onClick={() => void load()}>Try Again</button>}
             </div>
           </div>
         </main>
@@ -162,7 +162,7 @@ export default function CoursePlayer() {
           <div className="player-nav">
             <button className="btn btn-outline" disabled={page === 0} onClick={() => setPage(page - 1)}>← Previous</button>
             {isLast ? (
-              <button className="btn btn-green" disabled={!canSubmit} onClick={submit}>{busy ? "Submitting..." : "Submit course"}</button>
+              <button className="btn btn-green" disabled={!canSubmit} onClick={submit}>{busy ? "Submitting..." : "Submit Course"}</button>
             ) : (
               <button className="btn btn-green" onClick={() => setPage(page + 1)}>Next →</button>
             )}

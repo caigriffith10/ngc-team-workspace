@@ -662,12 +662,8 @@ h1, h2, h3 { letter-spacing: -.01em; }
 
 /* ---------- Reports ---------- */
 
-/* ---------- Notifications dropdown ---------- */
-
 @media (max-width: 640px) {
   .dash .site-header { position: relative; }
-  
-  
 }
 
 /* ---------- Phones: tabs, tables, forms ---------- */
@@ -724,3 +720,33 @@ h1, h2, h3 { letter-spacing: -.01em; }
 
 button.block3 { font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; }
 
+
+.nav-button { border: 0; background: none; font-family: inherit; cursor: pointer; }
+@media print { .site-header, .no-print { display: none !important; } }
+
+/* service hours */
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.adjust-form { display: flex; gap: .75rem; flex-wrap: wrap; align-items: flex-end; }
+.adjust-form .field { min-width: 9rem; }
+.adjust-form .field.grow { flex: 1 1 14rem; }
+.req-list { display: flex; flex-direction: column; gap: .75rem; }
+.req-card { padding: 1rem 1.25rem; }
+.req-top { display: flex; justify-content: space-between; gap: .75rem; flex-wrap: wrap; align-items: center; }
+.live-card { display: block; }
+@media (max-width: 640px) { .row2 { grid-template-columns: 1fr; } }
+.retention { font-size: .82rem; margin: .75rem 0 0; }
+.admin-desc { margin-top: .35rem; font-size: .85rem; color: var(--muted); }
+.admin-desc strong { color: var(--text); }
+.grant-who { border: 1px solid var(--border); border-radius: .4rem; padding: .8rem 1rem; display: flex; flex-direction: column; gap: .75rem; margin: 0; }
+.grant-who legend { font-size: .85rem; font-weight: 600; padding: 0 .4rem; }
+.check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .4rem .75rem; font-size: .9rem; }
+.check-grid.scroll { max-height: 11rem; overflow-y: auto; }
+.check-grid label { display: flex; align-items: center; gap: .4rem; cursor: pointer; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.grant-who .theme-option:has(:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; } /* keyboard users only */
+@media (max-width: 640px) {
+  .adjust-form .field, .adjust-form .field.grow { flex: 1 1 100%; min-width: 0; }
+  .adjust-form .btn { flex: 1 1 100%; }
+  .req-card { padding: .9rem; }
+}
+.sem-actions { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; padding: .6rem 1rem; border-bottom: 1px solid var(--border); font-size: .88rem; }

@@ -1,27 +1,49 @@
-import { SESSION_MINUTES } from "./service"
-import type { Checkin } from "./types"
+import type { Checkin, ScheduleDay } from "./types"
 import { nameKey } from "./username"
 
-/** Classes start at 9:00 AM: someone who leaves early gets the time from then until they signed out. */
-export const CLASS_START = 9 * 60
+export type SignOut = { date: string; name: string; hours: number; signOut: string; grade?: string; role?: string; timeIn?: string }
 
-export type SignOut = { date: string; name: string; signOut: string; grade?: string; role?: string; timeIn?: string }
-
-/** Cuts check-ins short for early sign-outs. Returns true if anything changed. */
-export function applySignOuts(checkins: Checkin[], accounts: { id: string; name: string }[], rows: SignOut[]): boolean {
+/** Gives each volunteer the hours listed in the sheet's "Hours Log" tab. Returns true if anything changed. */
+export function applySignOuts(checkins: Checkin[], accounts: { id: string; name: string; sheetName?: string }[], rows: SignOut[]): boolean {
   let changed = false
-  for (const c of checkins) {
-    if (c.minutes === 0 && !c.signOut) continue // older attendance-only records
-    const name = accounts.find((a) => a.id === c.userId)?.name
-    if (!name || accounts.filter((a) => nameKey(a.name) === nameKey(name)).length > 1) continue
-    const times = rows.filter((r) => r.date === c.date && nameKey(r.name) === nameKey(name) && /^\d{1,2}:\d{2}$/.test(r.signOut)).map((r) => r.signOut.padStart(5, "0")).sort()
-    const out = times[times.length - 1] // the last sign-out of the day
-    if (!out) continue
-    const [h, m] = out.split(":").map(Number)
-    const minutes = Math.max(0, Math.min(SESSION_MINUTES, h * 60 + m - CLASS_START))
-    if (c.minutes !== minutes || c.signOut !== out) { c.minutes = minutes; c.signOut = out; changed = true }
+  for (const r of rows) {
+    const same = accounts.filter((a) => nameKey(a.sheetName || a.name) === nameKey(r.name))
+    if (same.length !== 1 || !/^\d{4}-\d{2}-\d{2}$/.test(r.date) || !Number.isFinite(r.hours)) continue
+    const id = `${same[0].id}|${r.date}`
+    const minutes = Math.max(0, Math.min(24 * 60, Math.round(r.hours * 60)))
+    const signOut = /^\d{1,2}:\d{2}/.test(r.signOut) ? r.signOut : undefined
+    const c = checkins.find((x) => x.id === id)
+    const timeIn = /^\d{1,2}:\d{2}/.test(r.timeIn ?? "") ? r.timeIn : undefined
+    if (!c) checkins.push({ id, userId: same[0].id, date: r.date, minutes, timeIn, signOut, byName: "Spreadsheet", at: new Date().toISOString() })
+    else if (c.removed || (c.minutes === minutes && c.signOut === signOut && c.timeIn === timeIn)) continue // unticked by an admin, or already right
+    else { c.minutes = minutes; c.signOut = signOut; c.timeIn = timeIn }
+    changed = true
   }
   return changed
+}
+
+/** Lists the sheet script serves ({ dates, bad } or { names }). Null when not connected or the read failed. */
+export async function readSheetLists(what: "schedule" | "names"): Promise<{ dates?: string[]; bad?: string[]; names?: string[] } | null> {
+  const url = process.env.VOLUNTEER_SHEET_URL ?? ""
+  if (!url.startsWith("https://script.google.com/")) return null
+  try {
+    const target = new URL(url)
+    target.searchParams.set("what", what)
+    const body = (await (await fetch(target, { signal: AbortSignal.timeout(8000), cache: "no-store" })).json()) as Record<string, unknown>
+    const lists = Object.entries(body).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, (v as unknown[]).filter((x) => typeof x === "string")])
+    return lists.length ? Object.fromEntries(lists) : null // a wrong key answers with just an error
+  } catch {
+    return null
+  }
+}
+
+/** What importing the sheet's dates would change: new upcoming days, and imported ones no longer listed. */
+export function planImport(days: ScheduleDay[], sheet: string[], bad: string[], today: string) {
+  const have = new Set(days.map((d) => d.date))
+  const add = [...new Set(sheet)].filter((d) => d >= today && !have.has(d)).sort()
+  // An empty column or a mistyped date removes nothing; past and hand-added days are never removed.
+  const gone = sheet.length && !bad.length ? days.filter((d) => d.fromSheet && d.date >= today && !sheet.includes(d.date)) : []
+  return { add, gone }
 }
 
 let cache: { at: number; rows: SignOut[] } | null = null

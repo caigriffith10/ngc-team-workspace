@@ -41,8 +41,8 @@ export default function SubmissionsPanel({ onChanged }: { onChanged?: () => void
       <div className="toolbar">
         <p className="muted" style={{ margin: 0 }}>When someone finishes a course it waits here. Open it to see their answers and files, then approve or deny it.</p>
         <div className="seg" role="group" aria-label="Filter">
-          <button className={filter === "awaiting" ? "on" : ""} onClick={() => setFilter("awaiting")}>Pending approval</button>
-          <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>All submissions</button>
+          <button className={filter === "awaiting" ? "on" : ""} onClick={() => setFilter("awaiting")}>Pending Approval</button>
+          <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>All Submissions</button>
         </div>
       </div>
       {error && <p className="form-error">{error}</p>}
@@ -169,9 +169,9 @@ export function SubmissionModal({ id, onClose }: { id: string; onClose: () => vo
         <div className="modal-actions">
           <button className="btn btn-outline" onClick={onClose}>Close</button>
           {c?.passed && (c.confirmedAt
-            ? <button className="btn btn-danger" onClick={() => act("unconfirm")}>Remove approval</button>
+            ? <button className="btn btn-danger" onClick={() => act("unconfirm")}>Remove Approval</button>
             : c.deniedAt
-              ? <><button className="btn btn-outline" onClick={() => act("unconfirm")}>Undo denial</button><button className="btn btn-green" onClick={() => act("confirm")}>✓ Approve instead</button></>
+              ? <><button className="btn btn-outline" onClick={() => act("unconfirm")}>Undo Denial</button><button className="btn btn-green" onClick={() => act("confirm")}>✓ Approve Instead</button></>
               : <><button className="btn btn-danger" onClick={() => act("deny")}>Deny</button><button className="btn btn-green" onClick={() => act("confirm")}>✓ Approve</button></>)}
         </div>
       </div>

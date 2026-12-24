@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { hashPassword } from "./crypto"
+import { hashPassword, seal } from "./crypto"
 import { merge } from "./merge"
 import { FILE_REF, Account, Completion, Course, Guide, Problem, Redo, ScheduleDay, ServiceData, emptyService, uid } from "./types"
 
@@ -38,7 +38,7 @@ function seed(): DB {
     throw new Error("Set ADMIN_INITIAL_PASSWORD to a new password of at least 10 characters before the first visit (see HOW-TO-RUN.txt).")
   }
   const mk = (name: string, username: string, role: Account["role"], pw: string): Account => ({
-    id: uid(), name, username, email: "", role, password: hashPassword(pw), createdAt: now,
+    id: uid(), name, username, email: "", role, password: hashPassword(pw), createdAt: now, ...(role === "Admin" ? { root: true } : { secret: seal(pw) }),
   })
   const sampleCourse: Course = {
     id: uid(), title: "Volunteer Basics (sample)", type: "Volunteer Basics", program: "",
@@ -116,14 +116,15 @@ function migrate(db: any): any {
     x.denyNote ??= ""
   }
   // Older versions had more roles: everyone who isn't the admin is now a Volunteer.
-  for (const a of db.accounts ?? []) if (a.role !== "Admin") a.role = "Volunteer"
+  for (const a of db.accounts ?? []) if (a.role !== "Admin" && a.role !== "Volunteer") { a.oldRole = a.role; a.role = "Volunteer" }
+  // There is always one root: the original admin (the first one stored).
+  const first = db.accounts?.some((a: Account) => a.root) ? null : db.accounts?.find((a: Account) => a.role === "Admin")
+  if (first) first.root = true
   if ("service" in db) {
-    // Older records stay in storage. Ones that counted are carried over once: approved hour requests and admin-marked days.
+    // Older records stay in storage. Admin-marked days are carried over once.
     const s = { ...emptyService(), ...(db.service ?? {}) } as any
-    for (const r of s.requests ?? []) if (r.status === "approved") s.entries.push({ id: r.id, userId: r.userId, date: r.date, minutes: r.approvedMinutes ?? r.minutes, note: `Approved missing-hours request: ${r.desc}`.slice(0, 500), byName: r.decidedByName || "Admin", createdAt: r.decidedAt ?? r.createdAt })
-    if (s.requests) s.requests = s.requests.filter((r: any) => r.status !== "approved")
     for (const o of s.attOverrides ?? []) if (o.status === "present") s.checkins.push({ id: `${o.userId}|${o.date}`, userId: o.userId, date: o.date, minutes: 0, byName: o.byName, at: o.at })
-    delete s.attOverrides
+    if (s.attOverrides) { s.oldAttOverrides = s.attOverrides; delete s.attOverrides } // set aside, not thrown away
     db.service = s
   }
   return db

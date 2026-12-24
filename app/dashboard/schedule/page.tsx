@@ -1,13 +1,13 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import Modal from "@/components/Modal"
 import ScheduleEditor from "@/components/ScheduleEditor"
 import { Pill } from "@/components/StatusPill"
-import { api } from "@/lib/client"
+import { api, send } from "@/lib/client"
+import { ABSENCE_URL, fmtDate, todayET } from "@/lib/service"
 import Link from "next/link"
 import { PublicAccount, ScheduleDay } from "@/lib/types"
-
-const todayET = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date())
 
 const dateParts = (iso: string) => {
   const d = new Date(iso + "T12:00:00")
@@ -23,6 +23,19 @@ export default function SchedulePage() {
   const [showPast, setShowPast] = useState(false)
   const [error, setError] = useState("")
   const today = todayET()
+  const [found, setFound] = useState<{ add: string[]; remove: string[]; bad: string[] } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [version, setVersion] = useState(0) // remounts the editor after an import
+
+  async function fromSheet(apply?: { publish: string[]; remove: string[] }) {
+    setBusy(true); setError("")
+    try {
+      const res = await api<{ add: string[]; remove: string[]; bad: string[]; days: ScheduleDay[] }>("/api/schedule", send("POST", apply ?? {}))
+      if (apply) { setDays(res.days); setVersion((v) => v + 1); setFound(null) }
+      else setFound(res)
+    } catch (e) { setError((e as Error).message); setFound(null) }
+    finally { setBusy(false) }
+  }
 
   useEffect(() => {
     ;(async () => {
@@ -54,7 +67,7 @@ export default function SchedulePage() {
           {d.notes && <p className="sched-notes">{d.notes}</p>}
           {!locked && !d.cancelled && me.role !== "Admin" && (
             <div className="sched-actions">
-              <Link className="btn btn-outline btn-sm" href="/dashboard/attendance">Report absence</Link>
+              <a className="btn btn-outline btn-sm" href={ABSENCE_URL} target="_blank" rel="noreferrer">Report Absence</a>
             </div>
           )}
         </div>
@@ -67,20 +80,21 @@ export default function SchedulePage() {
       <div className="page-title">
         <div>
           <h1>Schedule</h1>
-          <p>Every class date. Can&apos;t make one? Report it under Attendance.</p>
+          <p>Every class date. Can&apos;t make one? Use Report absence.</p>
         </div>
+        {isAdmin && <div className="btn-row"><button className="btn btn-outline" disabled={busy} onClick={() => fromSheet()}>{busy ? "Checking..." : "Import Dates"}</button></div>}
       </div>
 
       {isAdmin && (
         <div className="tabs" role="tablist">
           <button role="tab" aria-selected={tab === "schedule"} className={`tab${tab === "schedule" ? " active" : ""}`} onClick={() => setTab("schedule")}>Schedule</button>
-          <button role="tab" aria-selected={tab === "edit"} className={`tab${tab === "edit" ? " active" : ""}`} onClick={() => setTab("edit")}>Edit schedule</button>
+          <button role="tab" aria-selected={tab === "edit"} className={`tab${tab === "edit" ? " active" : ""}`} onClick={() => setTab("edit")}>Edit Schedule</button>
         </div>
       )}
       {error && <p className="form-error">{error}</p>}
 
       {tab === "edit" && isAdmin ? (
-        <ScheduleEditor days={days} onSaved={(d) => setDays(d)} />
+        <ScheduleEditor key={version} days={days} onSaved={(d) => setDays(d)} />
       ) : (
         <>
           {days.length === 0 && (
@@ -93,11 +107,33 @@ export default function SchedulePage() {
           {days.length > 0 && upcoming.length === 0 && <p className="muted">No upcoming days.</p>}
           {past.length > 0 && (
             <>
-              <button className="btn btn-outline btn-sm" style={{ marginTop: "1.5rem" }} onClick={() => setShowPast(!showPast)}>{showPast ? "Hide" : "Show"} past days ({past.length})</button>
+              <button className="btn btn-outline btn-sm" style={{ marginTop: "1.5rem" }} onClick={() => setShowPast(!showPast)}>{showPast ? "Hide" : "Show"} Past Days ({past.length})</button>
               {showPast && <div className="sched-list" style={{ marginTop: ".75rem" }}>{past.map((d) => row(d, true))}</div>}
             </>
           )}
         </>
+      )}
+      {found && (
+        <Modal title="Schedule from the spreadsheet" onClose={() => setFound(null)}>
+          {found.bad.length > 0 && (
+            <div className="notice warn">
+              <strong>Wrong date format. Use month and day, like Jan 9 or 1/9. These were skipped:</strong>
+              <ul style={{ margin: 0 }}>{found.bad.map((b) => <li key={b}>{b}</li>)}</ul>
+              Nothing is removed until they are fixed.
+            </div>
+          )}
+          {found.add.length + found.remove.length === 0 && <p style={{ margin: 0 }}>{found.bad.length ? "No new dates to add." : "Nothing to change: the schedule already matches the spreadsheet."}</p>}
+          {([["New class days (9:00 AM to 12:00 PM)", found.add], ["Removed, no longer on the spreadsheet", found.remove]] as const).map(([label, list]) => list.length > 0 && (
+            <div key={label}>
+              <strong>{label}</strong>
+              <ul style={{ margin: 0 }}>{list.map((d) => <li key={d}>{fmtDate(d)}</li>)}</ul>
+            </div>
+          ))}
+          <div className="modal-actions">
+            <button className="btn btn-outline" onClick={() => setFound(null)}>{found.add.length + found.remove.length ? "Cancel" : "Close"}</button>
+            {found.add.length + found.remove.length > 0 && <button className="btn btn-green" disabled={busy} onClick={() => fromSheet({ publish: found.add, remove: found.remove })}>OK, Publish</button>}
+          </div>
+        </Modal>
       )}
     </main>
   )

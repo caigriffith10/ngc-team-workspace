@@ -64,9 +64,9 @@ export default function PersonCoursesModal({ person, onClose, onChanged }: { per
               {redo?.note && <span className="muted" style={{ fontSize: ".85rem" }}>Note: {redo.note}</span>}
               <div className="btn-row">
                 {direct
-                  ? <button className="btn btn-outline btn-sm" onClick={() => assign(c.id, false)}>Remove assignment</button>
-                  : <button className="btn btn-blue btn-sm" onClick={() => assign(c.id, true)}>＋ Assign to {person.name.split(" ")[0]}</button>}
-                {latest && <button className="btn btn-outline btn-sm" onClick={() => setViewing(latest.id)}>View submission</button>}
+                  ? <button className="btn btn-outline btn-sm" onClick={() => assign(c.id, false)}>Remove Assignment</button>
+                  : <button className="btn btn-blue btn-sm" onClick={() => assign(c.id, true)}>＋ Assign To {person.name.split(" ")[0]}</button>}
+                {latest && <button className="btn btn-outline btn-sm" onClick={() => setViewing(latest.id)}>View Submission</button>}
                 {redo
                   ? <button className="btn btn-outline btn-sm" onClick={() => setRedo(c.id, false)}>Clear Redo</button>
                   : (

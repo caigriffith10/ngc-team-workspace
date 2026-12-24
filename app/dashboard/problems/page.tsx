@@ -27,7 +27,7 @@ export default function ProblemsPage() {
               <tr key={p.id}>
                 <td>{new Date(p.at).toLocaleDateString()}</td><td>{p.name}</td>
                 <td style={{ whiteSpace: "pre-wrap" }}>{p.done ? <span className="muted">{p.text}</span> : p.text}</td>
-                <td className="right"><button className="link-btn" onClick={() => mark(p.id, !p.done)}>{p.done ? "Reopen" : "Mark fixed"}</button></td>
+                <td className="right"><button className="link-btn" onClick={() => mark(p.id, !p.done)}>{p.done ? "Reopen" : "Mark Fixed"}</button></td>
               </tr>
             ))}
           </tbody>

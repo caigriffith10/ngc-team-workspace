@@ -7,3 +7,4 @@ data/
 neon-import.sql
 
 .test-build
+tsconfig.tsbuildinfo

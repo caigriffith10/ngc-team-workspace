@@ -121,7 +121,7 @@ export default function LoginScreen() {
                   </label>
                   {error && <p className="form-error" role="alert">{error}</p>}
                   <button type="submit" className="btn btn-block btn-green" disabled={loading}>
-                    {loading ? "Signing in..." : "Sign In"}
+                    {loading ? "Signing In..." : "Sign In"}
                   </button>
                 </form>
               </>

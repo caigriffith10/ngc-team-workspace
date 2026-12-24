@@ -28,6 +28,21 @@ NOTES
 - If the ADMIN password is forgotten, run this in the project folder (with DATABASE_URL set for the hosted site):
     node scripts/reset-admin-password.mjs "a new password"
 
+CONNECTING THE GOOGLE SIGN-IN SHEET
+Quick way: run  node scripts/connect-sheet.mjs  and do what it prints (it covers the key and step 4).
+The script and its two pages are in scripts/volunteer-signin (Code.gs, Index.html, SignIn.html).
+1. In the spreadsheet: Extensions > Apps Script. Paste the three files. Then Project Settings (gear) >
+   Script Properties > add APP_KEY with a long random phrase. Pasting new code later keeps it.
+2. Run the function "setup" once (creates the Class Schedule and Service Hours tabs and the timers:
+   morning block before a class, 12:30 sign-out, 5 PM hours; they run daily and only act on class days). After 5 PM the script also adds a
+   Service Hours box under that day's names, and keeps one totals tab per semester (Hours Spring 2027...).
+   The Service Hours tab lists each instructor and their total; the dated rows behind it are on
+   Hours Log. If someone's name on the sheet differs from their account, set it under
+   Accounts > Edit > Name On Sign-In Sheet. Type dates like Jan 9 or 1/9. Put class dates in column A (Import Dates) of Class Schedule, then in the app: Schedule >
+   Import Dates > OK, Publish. To change them, replace the list and import again.
+3. Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone). Later changes: Manage deployments > New version.
+4. Set VOLUNTEER_SHEET_URL to the web app link followed by ?key=YOUR-APP_KEY (in .env.local, and in Vercel).
+
 PUTTING IT ON VERCEL
 Vercel can't save files, so the site uses a free Neon database there. The code switches automatically when DATABASE_URL is set.
 1. Make a free account at neon.tech, create a project, and copy the connection string (starts with postgresql://).

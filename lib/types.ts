@@ -30,17 +30,20 @@ export type Account = {
   email: string
   role: Role
   password: string // one-way hash, see lib/crypto.ts
+  secret?: string // volunteers only: encrypted copy an admin can read back
+  /** The one admin who can also make or remove admins and change them. */
+  root?: boolean
+  /** This person's name on the sign-in sheet, when it differs from their account name. */
+  sheetName?: string
   /** This person's saved light/dark choice. Missing = match the device (light or dark, following it live). */
   theme?: "light" | "dark"
   /** Bumped when an admin changes this account's password; sessions made before that stop working. */
   sv?: number
-  compliance?: { background?: ComplianceItem; minors?: ComplianceItem }
   createdAt: string
 }
-export type ComplianceItem = { completed: string /* YYYY-MM-DD */; verified: boolean }
 
 /** What the browser is allowed to see about an account. */
-export type PublicAccount = Omit<Account, "password">
+export type PublicAccount = Omit<Account, "password" | "secret">
 /** correct holds the index (or indexes, when multi is true) of the right answer(s). */
 export type Question = { id: string; question: string; options: string[]; correct: number[]; multi: boolean }
 
@@ -113,6 +116,7 @@ export type ScheduleDay = {
   location: string
   notes: string
   cancelled?: boolean
+  fromSheet?: boolean // added by "Import Dates"; the next import may remove it
 }
 
 
@@ -158,12 +162,19 @@ export const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.csv,.doc,.docx
 export type Problem = { id: string; at: string; userId: string; name: string; text: string; done: boolean }
 
 // ---------- Attendance & service hours ----------
-export type Checkin = { id: string; userId: string; date: string; minutes: number; byName: string; at: string; signOut?: string /* "HH:MM", when they signed out on the volunteer form */; name?: string /* kept when the account is deleted */ }
+export type Checkin = { id: string; userId: string; date: string; minutes: number; byName: string; at: string; signOut?: string /* "HH:MM", when they signed out on the volunteer form */; name?: string /* kept when the account is deleted */; removed?: boolean /* unticked by the admin */; timeIn?: string }
 export type Absence = { id: string; userId: string; date: string; reason: string; status: "pending" | "approved" | "denied"; createdAt: string }
 /** Admin-made change to someone's hours (+ adds, - subtracts). */
-export type HoursEntry = { id: string; userId: string; date: string; minutes: number; note: string; byName: string; createdAt: string; name?: string }
-export type ServiceData = { checkins: Checkin[]; absences: Absence[]; entries: HoursEntry[] }
-export const emptyService = (): ServiceData => ({ checkins: [], absences: [], entries: [] })
+export type HoursEntry = { id: string; userId: string; date: string; minutes: number; note: string; byName: string; createdAt: string; name?: string; adminDesc?: string /* shown to the volunteer */; customDay?: boolean }
+/** "I forgot to sign in": counts toward hours only once an admin approves it (approvedMinutes may differ from what was asked). */
+export type HoursRequest = { id: string; userId: string; date: string; startTime: string; endTime: string; minutes: number; desc: string; status: RequestStatus; approvedMinutes: number | null; adminNote: string; createdAt: string; decidedAt: string | null; decidedByName: string }
+export type RequestStatus = "pending" | "approved" | "denied"
+/** Admin change to one class day from the sheet: set its minutes, or remove it. */
+export type SessionOverride = { minutes: number | null; void: boolean; byName: string; at: string }
+/** One volunteer's class day, as the Service Hours screen shows it. */
+export type SheetSession = { key: string; userId: string; name: string; date: string; signIn: string; signOut: string; minutes: number }
+export type ServiceData = { checkins: Checkin[]; absences: Absence[]; entries: HoursEntry[]; requests: HoursRequest[]; notes: Record<string, string>; overrides: Record<string, SessionOverride>; cutoffTime: string }
+export const emptyService = (): ServiceData => ({ checkins: [], absences: [], entries: [], requests: [], notes: {}, overrides: {}, cutoffTime: "" })
 
 /** An uploaded file stored on its own (not inside the course, guide or submission that uses it). */
 export const FILE_REF = /^file:[0-9a-f-]{36}$/

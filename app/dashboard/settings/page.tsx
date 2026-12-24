@@ -20,7 +20,7 @@ function PasswordSetting({ id }: { id: string }) {
       {err && <div className="notice warn" style={{ margin: 0 }}>{err}</div>}
       <div className="field"><label htmlFor="pw-old">Current password</label><input id="pw-old" type="password" autoComplete="current-password" className="input" required value={form.currentPassword} onChange={(e) => setForm({ ...form, currentPassword: e.target.value })} /></div>
       <div className="field"><label htmlFor="pw-new">New password (min 10)</label><input id="pw-new" type="password" autoComplete="new-password" className="input" required minLength={10} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></div>
-      <div><button className="btn btn-green btn-inline" type="submit">Change password</button></div>
+      <div><button className="btn btn-green btn-inline" type="submit">Change Password</button></div>
     </form>
   )
 }
@@ -60,9 +60,9 @@ export default function SettingsPage() {
       <section className="panel setting">
         <h2>Appearance</h2>
         <div className="theme-options">
-          <button className={`theme-option${theme === "system" ? " on" : ""}`} onClick={() => chooseTheme("system")}> Match device</button>
-          <button className={`theme-option${theme === "light" ? " on" : ""}`} onClick={() => chooseTheme("light")}> Light mode</button>
-          <button className={`theme-option${theme === "dark" ? " on" : ""}`} onClick={() => chooseTheme("dark")}> Dark mode</button>
+          <button className={`theme-option${theme === "system" ? " on" : ""}`} onClick={() => chooseTheme("system")}> Match Device</button>
+          <button className={`theme-option${theme === "light" ? " on" : ""}`} onClick={() => chooseTheme("light")}> Light Mode</button>
+          <button className={`theme-option${theme === "dark" ? " on" : ""}`} onClick={() => chooseTheme("dark")}> Dark Mode</button>
         </div>
         <p className="muted" style={{ margin: 0, fontSize: ".85rem" }}>Match device follows your phone or computer, switching automatically when it changes. Light or Dark stays put no matter what the device does. Saved to your account.</p>
       </section>
@@ -76,7 +76,7 @@ export default function SettingsPage() {
             <label htmlFor="dn">Display name</label>
             <input id="dn" className="input" required value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
           </div>
-          <div><button className="btn btn-green btn-inline" type="submit">Change name</button></div>
+          <div><button className="btn btn-green btn-inline" type="submit">Change Name</button></div>
         </form>
 
         <hr style={{ border: 0, borderTop: "1px solid var(--border)", width: "100%" }} />

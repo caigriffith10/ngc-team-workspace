@@ -82,7 +82,7 @@ export default function GuidePage() {
     }).catch((e) => setError(e.message))
   }, [id])
 
-  if (error && !guide) return <main className="dash-main"><p className="form-error">{error}</p><Link href="/dashboard/program-guides" className="btn-back">← Back to guides</Link></main>
+  if (error && !guide) return <main className="dash-main"><p className="form-error">{error}</p><Link href="/dashboard/program-guides" className="btn-back">← Back To Guides</Link></main>
   if (!guide || !me) return <main className="dash-main"><p className="muted">Loading...</p></main>
 
   const canEdit = me.role === "Admin"
@@ -134,7 +134,7 @@ export default function GuidePage() {
           <button className="btn-back" onClick={() => { if (confirm("Discard your changes?")) setDraft(null) }}>← Cancel</button>
           <div className="btn-row">
             <button className="btn btn-outline" onClick={() => { if (confirm("Discard your changes?")) setDraft(null) }}>Cancel</button>
-            <button className="btn btn-green" onClick={save} disabled={busy}>{busy ? "Saving..." : "💾 Save guide"}</button>
+            <button className="btn btn-green" onClick={save} disabled={busy}>{busy ? "Saving..." : "💾 Save Guide"}</button>
           </div>
         </div>
         {error && <p className="form-error">{error}</p>}
@@ -185,10 +185,10 @@ export default function GuidePage() {
   return (
     <main className="dash-main">
       <div className="toolbar">
-        <Link href="/dashboard/program-guides" className="btn-back">← All guides</Link>
+        <Link href="/dashboard/program-guides" className="btn-back">← All Guides</Link>
         {canEdit && (
           <div className="btn-row">
-            <button className="btn btn-blue btn-sm" onClick={() => setDraft(structuredClone(guide))}>✏️ Edit guide</button>
+            <button className="btn btn-blue btn-sm" onClick={() => setDraft(structuredClone(guide))}>✏️ Edit Guide</button>
             {canDelete && <button className="btn btn-danger btn-sm" onClick={remove}>🗑 Delete</button>}
           </div>
         )}

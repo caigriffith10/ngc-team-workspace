@@ -20,8 +20,8 @@ const KINDS: { type: Block["type"]; label: string; hint: string }[] = [
   { type: "video", label: "Video", hint: "YouTube link" },
   { type: "quiz", label: "Quiz", hint: "Questions with answers" },
   { type: "file", label: "Document", hint: "PDF, slides, worksheet" },
-  { type: "upload", label: "Upload request", hint: "Learner uploads a file" },
-  { type: "response", label: "Written answer", hint: "Learner types a response" },
+  { type: "upload", label: "Upload Request", hint: "Learner uploads a file" },
+  { type: "response", label: "Written Answer", hint: "Learner types a response" },
 ]
 const kindOf = (t: Block["type"]) => KINDS.find((k) => k.type === t)!
 
@@ -190,7 +190,7 @@ export default function CourseBuilder() {
   return (
     <>
       <div className="bld-bar">
-        <Link href="/dashboard/instructor-courses" className="btn-back" onClick={goBack}>← Back to courses</Link>
+        <Link href="/dashboard/instructor-courses" className="btn-back" onClick={goBack}>← Back To Courses</Link>
         <input className="input title-input" aria-label="Course title" value={course.title} onChange={(e) => edit((c) => { c.title = e.target.value })} />
         <PublishPill published={course.published} />
         <span className="saved" aria-live="polite">{dirty ? "Unsaved changes" : status}</span>
@@ -201,7 +201,7 @@ export default function CourseBuilder() {
         <button className="btn btn-outline btn-sm" onClick={() => save()} title="Ctrl+S">💾 Save</button>
         {course.published
           ? <button className="btn btn-outline btn-sm" onClick={() => setPublished(false)}>Unpublish</button>
-          : <button className="btn btn-green btn-sm" onClick={() => setPublished(true)}>Publish course</button>}
+          : <button className="btn btn-green btn-sm" onClick={() => setPublished(true)}>Publish Course</button>}
       </div>
 
       <main className="dash-main wide">
@@ -229,7 +229,7 @@ export default function CourseBuilder() {
                 </div>
               </div>
             ))}
-            <button className="btn btn-outline btn-sm" onClick={addPage}>＋ Add page</button>
+            <button className="btn btn-outline btn-sm" onClick={addPage}>＋ Add Page</button>
             <div className="btn-row">
               <button className="tool" title="Move page up" disabled={pi === 0} onClick={() => { edit((c) => move(c.pages, pi, pi - 1)); setSel(pi - 1) }}>↑</button>
               <button className="tool" title="Move page down" disabled={pi === course.pages.length - 1} onClick={() => { edit((c) => move(c.pages, pi, pi + 1)); setSel(pi + 1) }}>↓</button>
@@ -304,8 +304,8 @@ export default function CourseBuilder() {
                   <span> Preview: this is what learners see. Nothing here is saved.</span>
                   <div className="btn-row">
                     <label className="chk-row"><input type="checkbox" checked={showKey} onChange={(e) => setShowKey(e.target.checked)} /> Show answer key</label>
-                    <button className="btn btn-outline btn-sm" onClick={openAsLearner}>Open full player</button>
-                    <button className="btn btn-green btn-sm" onClick={() => setMode("edit")}>← Back to editing</button>
+                    <button className="btn btn-outline btn-sm" onClick={openAsLearner}>Open Full Player</button>
+                    <button className="btn btn-green btn-sm" onClick={() => setMode("edit")}>← Back To Editing</button>
                   </div>
                 </div>
                 <div className="pv-steps">
@@ -329,8 +329,8 @@ export default function CourseBuilder() {
             <div className="side-sec">
               <h3>Status</h3>
               <div className="status-opts">
-                <button className={`status-opt draft${!course.published ? " on" : ""}`} onClick={() => setPublished(false)}><strong> Draft</strong><span>Only admins see it</span></button>
-                <button className={`status-opt live${course.published ? " on" : ""}`} onClick={() => setPublished(true)}><strong> Published</strong><span>Assigned people can take it</span></button>
+                <button className={`status-opt draft${!course.published ? " on" : ""}`} onClick={() => setPublished(false)}><strong> Draft</strong><span>Only Admins See It</span></button>
+                <button className={`status-opt live${course.published ? " on" : ""}`} onClick={() => setPublished(true)}><strong> Published</strong><span>Assigned People Can Take It</span></button>
               </div>
             </div>
 
@@ -550,8 +550,8 @@ function QuizEditor({ block, onChange }: { block: Extract<Block, { type: "quiz" 
             <span className="blk-kind">Question {qi + 1}</span>
             <div className="qtype">
               <div className="seg" role="group" aria-label="Answer type">
-                <button className={!q.multi ? "on" : ""} onClick={() => setQ(qi, (x) => { x.multi = false; x.correct = x.correct.slice(0, 1) })}>One answer</button>
-                <button className={q.multi ? "on" : ""} onClick={() => setQ(qi, (x) => { x.multi = true })}>Select all that apply</button>
+                <button className={!q.multi ? "on" : ""} onClick={() => setQ(qi, (x) => { x.multi = false; x.correct = x.correct.slice(0, 1) })}>One Answer</button>
+                <button className={q.multi ? "on" : ""} onClick={() => setQ(qi, (x) => { x.multi = true })}>Select All That Apply</button>
               </div>
               <button className="tool danger" title="Remove question" onClick={() => onChange({ questions: block.questions.filter((_, i) => i !== qi) })}></button>
             </div>
@@ -573,13 +573,13 @@ function QuizEditor({ block, onChange }: { block: Extract<Block, { type: "quiz" 
             </div>
           ))}
           <div className="btn-row">
-            {q.options.length < 6 && <button className="tool" onClick={() => setQ(qi, (x) => { x.options.push("") })}>＋ Add option</button>}
+            {q.options.length < 6 && <button className="tool" onClick={() => setQ(qi, (x) => { x.options.push("") })}>＋ Add Option</button>}
             <span className="hint">{q.multi ? "Tick every correct answer." : "Select the circle next to the correct answer."}</span>
           </div>
         </div>
       ))}
       <div className="btn-row">
-        <button className="btn btn-outline btn-sm" onClick={() => onChange({ questions: [...block.questions, newQuestion()] })}>＋ Add question</button>
+        <button className="btn btn-outline btn-sm" onClick={() => onChange({ questions: [...block.questions, newQuestion()] })}>＋ Add Question</button>
       </div>
       <span className="hint">Incomplete questions (no text, fewer than 2 options, or no correct answer ticked) are removed when you save.</span>
     </>

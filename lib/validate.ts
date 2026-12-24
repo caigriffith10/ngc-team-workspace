@@ -160,7 +160,7 @@ export function cleanScheduleDay(d: any): ScheduleDay | null {
   if (!isRealDate(date)) return null
   return {
     id: str(d?.id, 20) || uid(), date, title: str(d?.title, 200).trim(), startTime: cleanTime(d?.startTime),
-    endTime: cleanTime(d?.endTime), cancelled: d?.cancelled === true, location: str(d?.location, 200).trim(), notes: str(d?.notes, 500).trim(),
+    endTime: cleanTime(d?.endTime), cancelled: d?.cancelled === true, fromSheet: d?.fromSheet === true, location: str(d?.location, 200).trim(), notes: str(d?.notes, 500).trim(),
   }
 }
 

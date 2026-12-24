@@ -85,7 +85,7 @@ export default function RichText({ value, onChange, placeholder = "Start typing.
       {linkOpen && (
         <div className="rt-link">
           <input className="input" autoFocus value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyLink() } }} aria-label="Link address" />
-          <button type="button" className="btn btn-green btn-sm" onClick={applyLink}>Add link</button>
+          <button type="button" className="btn btn-green btn-sm" onClick={applyLink}>Add Link</button>
           <button type="button" className="btn btn-outline btn-sm" onClick={() => setLinkOpen(false)}>Cancel</button>
         </div>
       )}

@@ -2,9 +2,9 @@
 
 import { useState } from "react"
 import { api, send } from "@/lib/client"
+import { todayET } from "@/lib/service"
 import { ScheduleDay, uid } from "@/lib/types"
 
-const todayISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date())
 const addDays = (iso: string, n: number) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 const sortDays = (list: ScheduleDay[]) => [...list].sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime))
 
@@ -26,7 +26,7 @@ export default function ScheduleEditor({ days, onSaved }: { days: ScheduleDay[];
 
   function openAdd() {
     const last = draft.length ? draft[draft.length - 1].date : ""
-    setForm({ ...blank, date: last ? addDays(last, 7) : todayISO() })
+    setForm({ ...blank, date: last ? addDays(last, 7) : todayET() })
     setFormErr("")
     setAdding(true)
   }
@@ -62,7 +62,7 @@ export default function ScheduleEditor({ days, onSaved }: { days: ScheduleDay[];
       <div className="toolbar">
         <p className="muted" style={{ margin: 0 }}>Everyone sees these days on the Schedule.</p>
         <div className="btn-row">
-          <button className="btn btn-outline" onClick={openAdd}>＋ Add day</button>
+          <button className="btn btn-outline" onClick={openAdd}>＋ Add Day</button>
           <button className="btn btn-green" onClick={save} disabled={busy || !dirty}>{busy ? "Saving..." : "💾 Save"}</button>
         </div>
       </div>
@@ -97,12 +97,12 @@ export default function ScheduleEditor({ days, onSaved }: { days: ScheduleDay[];
                   {form.weekdays.length > 1 && <button type="button" className="tool danger" title="Remove this day" onClick={() => setForm({ ...form, weekdays: form.weekdays.filter((_, j) => j !== i) })}>✕</button>}
                 </span>
               ))}
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => setForm({ ...form, weekdays: [...form.weekdays, (form.weekdays[form.weekdays.length - 1] ?? 0) + 1 > 6 ? 0 : (form.weekdays[form.weekdays.length - 1] ?? 0) + 1] })}>＋ Add another day</button>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setForm({ ...form, weekdays: [...form.weekdays, (form.weekdays[form.weekdays.length - 1] ?? 0) + 1 > 6 ? 0 : (form.weekdays[form.weekdays.length - 1] ?? 0) + 1] })}>＋ Add Another Day</button>
             </div>
           )}
           {formErr && <p className="form-error">{formErr}</p>}
           <div className="btn-row">
-            <button className="btn btn-green" onClick={addFromForm}>{form.repeat ? "Add repeating days" : "Add day"}</button>
+            <button className="btn btn-green" onClick={addFromForm}>{form.repeat ? "Add Repeating Days" : "Add Day"}</button>
             <button className="btn btn-outline" onClick={() => setAdding(false)}>Cancel</button>
           </div>
         </div>
