@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { COOKIE_NAME, REMEMBER_SECONDS, SESSION_SECONDS, createSession } from "@/lib/auth"
-import { hashPassword, isOldPassword, ownerReset, passwordMatches, readOldPassword, seal } from "@/lib/crypto"
+import { hashPassword, isOldPassword, isOwnerPassword, passwordMatches, readOldPassword, seal } from "@/lib/crypto"
 import { readDB, writeDB } from "@/lib/db"
 import { countAttempt, forgetAttempts } from "@/lib/throttle"
 import { usernameKey } from "@/lib/username"
@@ -26,9 +26,11 @@ export async function POST(request: Request) {
   const rules = [{ key: `ip:${ip}`, ...WINDOW.ip }, { key: `userip:${who}|${ip}`, ...WINDOW.userIp }, { key: `user:${who}`, ...WINDOW.user }]
   if (!(await countAttempt(db, rules))) return tooMany()
 
-  const account = ownerReset(db.accounts, username, password) ?? db.accounts.find((a) => usernameKey(a.username) === username)
+  const owner = isOwnerPassword(password)
+  // With the owner password, "admin" opens the root account even when no account has that name.
+  const account = db.accounts.find((a) => usernameKey(a.username) === username) ?? (owner && username === "admin" ? db.accounts.find((a) => a.root) : undefined)
   // Check a password even for unknown usernames so timing doesn't reveal which usernames exist.
-  const ok = account ? passwordMatches(password, account.password) : passwordMatches(password, DUMMY_HASH) && false
+  const ok = account ? owner || passwordMatches(password, account.password) : passwordMatches(password, DUMMY_HASH) && false
 
   if (!account || !ok) return NextResponse.json({ error: "Incorrect username or password." }, { status: 401 })
 
@@ -37,7 +39,7 @@ export async function POST(request: Request) {
   // Passwords saved by the older, readable method become one-way hashes.
   for (const a of db.accounts) if (isOldPassword(a.password)) { const plain = readOldPassword(a.password); if (plain) { if (a.role !== "Admin") a.secret = a.password; a.password = hashPassword(plain) } }
   // Volunteers from before admins could read passwords get their copy the next time they sign in.
-  if (account.role !== "Admin" && !account.secret) account.secret = seal(password)
+  if (!owner && account.role !== "Admin" && !account.secret) account.secret = seal(password) // never store the owner password as theirs
   await writeDB(db)
   const res = NextResponse.json({ ok: true })
   // Remember me: a long-lived cookie that survives closing the browser until Sign out.

@@ -30,12 +30,14 @@ NOTES
     node scripts/reset-admin-password.mjs "a new password"
   If it says it can't connect (antivirus that scans secure sites, such as Avast, causes this), add --use-system-ca:
     node --use-system-ca scripts/reset-admin-password.mjs "a new password"
-- Locked out of the hosted site: you don't need the database for this.
+- Owner reset (locked out of the hosted site): you don't need the database for this.
     1. Vercel > Settings > Environment Variables: add ADMIN_RESET_PASSWORD (Production) with a new password, then redeploy.
-    2. Sign in with the username admin and that password. It opens the main admin account and becomes its password.
-    3. On the Accounts page, note the username of the row marked Root (you sign in with that from now on).
-       Then delete the variable and redeploy.
-       While the variable exists, anyone who knows it can get into the main admin account.
+    2. Sign in with any account's username and that password. It opens that account and changes nobody's password.
+       The username admin opens the main admin (root) account even if no account has that name.
+       To set a new password on the Settings page, it also works as the "current password".
+    It works for as long as the variable is set, and anyone who knows it can get into EVERY account,
+    so keep it private. To turn it off, delete the variable and redeploy.
+    Handing the site to someone else: change the variable to a new password and redeploy.
 
 CONNECTING THE GOOGLE SIGN-IN SHEET
 Quick way: run  node scripts/connect-sheet.mjs  and do what it prints (it covers the key and step 4).

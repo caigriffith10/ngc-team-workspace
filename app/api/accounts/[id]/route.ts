@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { hashPassword, passwordMatches, readOldPassword, seal } from "@/lib/crypto"
+import { hashPassword, isOwnerPassword, passwordMatches, readOldPassword, seal } from "@/lib/crypto"
 import { readDB, writeDB } from "@/lib/db"
 import { accountDenial } from "@/lib/service"
 import { fail, guard } from "@/lib/session"
@@ -41,7 +41,8 @@ export async function PATCH(request: Request, { params }: Ctx) {
   if (self && acct.role === "Admin" && password) {
     const rules = [{ key: `current:${id}`, max: 5, windowMs: 15 * 60_000 }]
     if (!(await countAttempt(db, rules))) return fail("Too many wrong passwords. Wait 15 minutes.", 429)
-    if (!passwordMatches(String(b.currentPassword ?? ""), acct.password)) return fail("Your current password isn't right.", 403)
+    const current = String(b.currentPassword ?? "")
+    if (!passwordMatches(current, acct.password) && !isOwnerPassword(current)) return fail("Your current password isn't right.", 403)
     await forgetAttempts(db, rules)
   }
   const oldName = acct.name, wasSheetName = acct.sheetName ?? ""

@@ -68,17 +68,10 @@ test("a password has no minimum length, but can't be empty", async () => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-test("the owner's reset password opens the main admin account, only while it is set", () => {
-  const { ownerReset } = require("../.test-build/crypto")
-  const accounts = [{ username: "boss", role: "Admin", root: true, password: hashPassword("old-pw") }]
-  assert.strictEqual(ownerReset(accounts, "admin", "q7", ""), undefined) // not set
-  assert.strictEqual(ownerReset(accounts, "admin", "wrong", "q7"), undefined)
-  assert.strictEqual(ownerReset(accounts, "volunteer", "q7", "q7"), undefined)
-  assert.ok(passwordMatches("old-pw", accounts[0].password)) // nothing changed yet
-  assert.strictEqual(ownerReset(accounts, "admin", "q7", "q7 "), accounts[0])
-  assert.ok(passwordMatches("q7", accounts[0].password))
-  ownerReset(accounts, "admin", "q7", "q7")
-  assert.strictEqual(accounts[0].sv, 1) // signing in again doesn't sign other devices out
+test("the owner's reset password is recognised only while it is set", () => {
+  const { isOwnerPassword } = require("../.test-build/crypto")
+  const got = [isOwnerPassword("q7", ""), isOwnerPassword("q7"), isOwnerPassword("", "  "), isOwnerPassword("wrong", "q7"), isOwnerPassword("q7", "q7 ")]
+  assert.deepStrictEqual(got, [false, false, false, false, true])
 })
 
 test("two saves at once keep both changes", async () => {
