@@ -73,8 +73,7 @@ export async function PATCH(request: Request, { params }: Ctx) {
     acct.username = u
   }
   if (password) {
-    const min = role === "Admin" ? 10 : 8
-    if (password.length < min || password.length > 100) return fail(`Password must be ${min}-100 characters.`)
+    if (password.length > 100) return fail("Password can't be longer than 100 characters.")
     acct.password = hashPassword(password)
     if (role === "Volunteer") acct.secret = seal(password)
     acct.sv = (acct.sv ?? 0) + 1 // signs the account out everywhere

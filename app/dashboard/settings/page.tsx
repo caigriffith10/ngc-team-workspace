@@ -19,7 +19,7 @@ function PasswordSetting({ id }: { id: string }) {
     <form onSubmit={save} style={{ display: "contents" }}>
       {err && <div className="notice warn" style={{ margin: 0 }}>{err}</div>}
       <div className="field"><label htmlFor="pw-old">Current password</label><input id="pw-old" type="password" autoComplete="current-password" className="input" required value={form.currentPassword} onChange={(e) => setForm({ ...form, currentPassword: e.target.value })} /></div>
-      <div className="field"><label htmlFor="pw-new">New password (min 10)</label><input id="pw-new" type="password" autoComplete="new-password" className="input" required minLength={10} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></div>
+      <div className="field"><label htmlFor="pw-new">New password</label><input id="pw-new" type="password" autoComplete="new-password" className="input" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></div>
       <div><button className="btn btn-green btn-inline" type="submit">Change Password</button></div>
     </form>
   )

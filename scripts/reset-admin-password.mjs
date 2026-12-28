@@ -4,7 +4,7 @@ import { randomBytes, scryptSync } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 
 const pw = process.argv[2]
-if (!pw || pw.length < 10) { console.error('Usage: node scripts/reset-admin-password.mjs "new password"   (at least 10 characters)'); process.exit(1) }
+if (!pw) { console.error('Usage: node scripts/reset-admin-password.mjs "new password"'); process.exit(1) }
 const salt = randomBytes(16)
 const hash = `scrypt:${salt.toString("base64")}:${scryptSync(pw, salt, 32).toString("base64")}`
 const reset = (accounts) => {

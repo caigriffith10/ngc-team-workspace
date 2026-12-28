@@ -98,7 +98,7 @@ export default function AccountsPage() {
         )}
         {!ownRow && (
           <>
-            <div className="field"><label htmlFor="p">{promoting ? "New admin password (min 10)" : editing ? "New password (leave empty to keep)" : "Password (min 8)"}</label><input id="p" className="input mono" required={!editing || promoting} minLength={form.role === "Admin" ? 10 : 8} value={form.password} onChange={set("password")} /></div>
+            <div className="field"><label htmlFor="p">{promoting ? "New admin password" : editing ? "New password (leave empty to keep)" : "Password"}</label><input id="p" className="input mono" required={!editing || promoting} value={form.password} onChange={set("password")} /></div>
             <button type="button" className="btn btn-outline btn-inline" onClick={() => setForm({ ...form, password: randomPassword() })}>Suggest</button>
           </>
         )}

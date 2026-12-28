@@ -29,6 +29,15 @@ export function readOldPassword(stored: string): string {
   }
 }
 
+/** The owner's way back in: while ADMIN_RESET_PASSWORD is set, "admin" plus that password becomes the main admin's login password. */
+export function ownerReset<A extends { role: string; root?: boolean; password: string; sv?: number }>(accounts: A[], username: string, typed: string, reset = process.env.ADMIN_RESET_PASSWORD): A | undefined {
+  const want = reset?.trim()
+  if (!want || username !== "admin" || !passwordMatches(typed, hashPassword(want))) return
+  const admin = accounts.find((a) => a.root) ?? accounts.find((a) => a.role === "Admin")
+  if (admin && !passwordMatches(typed, admin.password)) { admin.password = hashPassword(typed); admin.sv = (admin.sv ?? 0) + 1 }
+  return admin
+}
+
 export function passwordMatches(typed: string, stored: string): boolean {
   if (isOldPassword(stored)) {
     const plain = Buffer.from(readOldPassword(stored))

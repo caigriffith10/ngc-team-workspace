@@ -34,8 +34,8 @@ function seed(): DB {
   const adminPw = process.env.ADMIN_INITIAL_PASSWORD
   if (!adminPw) throw new Error("ADMIN_INITIAL_PASSWORD is missing (see .env.example)")
   // On a hosted database the admin account must never start with a guessable password.
-  if (databaseUrl() && (/^nextgencoders/i.test(adminPw) || adminPw.length < 10)) {
-    throw new Error("Set ADMIN_INITIAL_PASSWORD to a new password of at least 10 characters before the first visit (see HOW-TO-RUN.txt).")
+  if (databaseUrl() && /^nextgencoders/i.test(adminPw)) {
+    throw new Error("Set ADMIN_INITIAL_PASSWORD to a password that doesn't start with nextgencoders before the first visit (see HOW-TO-RUN.txt).")
   }
   const mk = (name: string, username: string, role: Account["role"], pw: string): Account => ({
     id: uid(), name, username, email: "", role, password: hashPassword(pw), createdAt: now, ...(role === "Admin" ? { root: true } : { secret: seal(pw) }),

@@ -28,6 +28,14 @@ NOTES
 - Admins can view a volunteer's password on the Accounts page. Admin passwords can't be read by anyone.
 - If the ADMIN password is forgotten, run this in the project folder (with DATABASE_URL set for the hosted site):
     node scripts/reset-admin-password.mjs "a new password"
+  If it says it can't connect (antivirus that scans secure sites, such as Avast, causes this), add --use-system-ca:
+    node --use-system-ca scripts/reset-admin-password.mjs "a new password"
+- Locked out of the hosted site: you don't need the database for this.
+    1. Vercel > Settings > Environment Variables: add ADMIN_RESET_PASSWORD (Production) with a new password, then redeploy.
+    2. Sign in with the username admin and that password. It opens the main admin account and becomes its password.
+    3. On the Accounts page, note the username of the row marked Root (you sign in with that from now on).
+       Then delete the variable and redeploy.
+       While the variable exists, anyone who knows it can get into the main admin account.
 
 CONNECTING THE GOOGLE SIGN-IN SHEET
 Quick way: run  node scripts/connect-sheet.mjs  and do what it prints (it covers the key and step 4).
@@ -57,6 +65,6 @@ Vercel can't save files, so the site uses a free Neon database there. The code s
      DATABASE_URL            the Neon string
      AUTH_SECRET             any long random string (40+ characters)
      ADMIN_USERNAME          admin (or your choice)
-     ADMIN_INITIAL_PASSWORD  a NEW strong password, 10+ characters (used once, to create the admin; the site refuses one starting with nextgencoders)
+     ADMIN_INITIAL_PASSWORD  a NEW strong password (used once, to create the admin; the site refuses one starting with nextgencoders)
 4. Deploy. The first visit creates the admin account in the database. No demo accounts are created there.
 5. Sign in on the live site and create the accounts on the Accounts page.

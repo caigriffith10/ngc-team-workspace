@@ -48,6 +48,39 @@ test("a hosted database never starts with a guessable admin password", async () 
   process.env = before
 })
 
+test("a password has no minimum length, but can't be empty", async () => {
+  const before = { ...process.env }
+  process.env.DATABASE_URL = "postgres://test"
+  process.env.ADMIN_INITIAL_PASSWORD = "q7"
+  _setQueryForTests(async () => [])
+  await assert.doesNotReject(readDB("accounts"))
+  process.env = before
+  // The reset script, run on a throwaway data file.
+  const fs = require("node:fs"), path = require("node:path")
+  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "ngc-"))
+  const file = path.join(dir, "data", "db.json")
+  fs.mkdirSync(path.dirname(file))
+  fs.writeFileSync(file, JSON.stringify({ accounts: [{ username: "root", role: "Admin", root: true }] }))
+  const run = (pw) => require("node:child_process").spawnSync(process.execPath, [path.join(__dirname, "..", "scripts", "reset-admin-password.mjs"), pw], { cwd: dir, env: { ...process.env, DATABASE_URL: "", POSTGRES_URL: "" } }).status
+  assert.strictEqual(run(""), 1)
+  assert.strictEqual(run("q7"), 0)
+  assert.ok(passwordMatches("q7", JSON.parse(fs.readFileSync(file, "utf8")).accounts[0].password))
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test("the owner's reset password opens the main admin account, only while it is set", () => {
+  const { ownerReset } = require("../.test-build/crypto")
+  const accounts = [{ username: "boss", role: "Admin", root: true, password: hashPassword("old-pw") }]
+  assert.strictEqual(ownerReset(accounts, "admin", "q7", ""), undefined) // not set
+  assert.strictEqual(ownerReset(accounts, "admin", "wrong", "q7"), undefined)
+  assert.strictEqual(ownerReset(accounts, "volunteer", "q7", "q7"), undefined)
+  assert.ok(passwordMatches("old-pw", accounts[0].password)) // nothing changed yet
+  assert.strictEqual(ownerReset(accounts, "admin", "q7", "q7 "), accounts[0])
+  assert.ok(passwordMatches("q7", accounts[0].password))
+  ownerReset(accounts, "admin", "q7", "q7")
+  assert.strictEqual(accounts[0].sv, 1) // signing in again doesn't sign other devices out
+})
+
 test("two saves at once keep both changes", async () => {
   fakeDb({ completions: [{ id: "old", passed: true }], service: emptyService() })
   const a = await readDB("completions", "service"), b = await readDB("completions", "service")

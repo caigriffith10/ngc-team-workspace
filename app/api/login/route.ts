@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { COOKIE_NAME, REMEMBER_SECONDS, SESSION_SECONDS, createSession } from "@/lib/auth"
-import { hashPassword, isOldPassword, passwordMatches, readOldPassword, seal } from "@/lib/crypto"
+import { hashPassword, isOldPassword, ownerReset, passwordMatches, readOldPassword, seal } from "@/lib/crypto"
 import { readDB, writeDB } from "@/lib/db"
 import { countAttempt, forgetAttempts } from "@/lib/throttle"
 import { usernameKey } from "@/lib/username"
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
   const rules = [{ key: `ip:${ip}`, ...WINDOW.ip }, { key: `userip:${who}|${ip}`, ...WINDOW.userIp }, { key: `user:${who}`, ...WINDOW.user }]
   if (!(await countAttempt(db, rules))) return tooMany()
 
-  const account = db.accounts.find((a) => usernameKey(a.username) === username)
+  const account = ownerReset(db.accounts, username, password) ?? db.accounts.find((a) => usernameKey(a.username) === username)
   // Check a password even for unknown usernames so timing doesn't reveal which usernames exist.
   const ok = account ? passwordMatches(password, account.password) : passwordMatches(password, DUMMY_HASH) && false
 

@@ -35,7 +35,7 @@ export async function POST(request: Request) {
 
   if (!name) return fail("Enter a name.")
   if (!isValidUsername(username)) return fail(USERNAME_RULE)
-  if (password.length < 8 || password.length > 100) return fail("Password must be 8-100 characters.")
+  if (!password || password.length > 100) return fail("Enter a password (up to 100 characters).")
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("That email doesn't look right.")
 
   const db = await readDB("accounts")
